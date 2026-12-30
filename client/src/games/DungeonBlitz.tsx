@@ -24,6 +24,7 @@ interface DungeonBlitzProps {
 }
 
 type HeroClassId = 'knight' | 'mage' | 'hacker';
+type Attack = 'hero' | 'foe' | 'block';
 type Phase = 'select_hero' | 'combat' | 'perk_draft' | 'gameover';
 
 interface HeroClassDef {
@@ -175,7 +176,11 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
 
   const [currentQ, setCurrentQ] = useState<Question>(() => deck.draw());
   const [critPercent, setCritPercent] = useState(100);
-  const [turnBusy, setTurnBusy] = useState(false);
+  const [attack, setAttack] = useState<Attack | null>(null);
+  const [frame, setFrame] = useState(0);
+  const turnBusy = attack !== null;
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const [streak, setStreak] = useState(0);
   const [maxStreak, setMaxStreak] = useState(0);
@@ -187,8 +192,6 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
 
   // Visual combat feedback
   const [combatLog, setCombatLog] = useState('Choose your cyber hero to enter the Dungeon!');
-  const [enemyFlash, setEnemyFlash] = useState(false);
-  const [heroFlash, setHeroFlash] = useState(false);
   const [dmgPopup, setDmgPopup] = useState<{ text: string; side: 'enemy' | 'hero'; color: string } | null>(null);
 
   const [runResult, setRunResult] = useState<RunResponse | null>(null);
@@ -282,7 +285,7 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
     setShield((s) => s + 35);
     setDmgPopup({ text: '+28 HP / +35 SHIELD', side: 'hero', color: '#34d399' });
     setCombatLog('AEGIS SHIELD activated! Restored +28 HP and +35 Energy Shield!');
-    window.setTimeout(() => setDmgPopup(null), 1000);
+    timers.current = [window.setTimeout(() => setDmgPopup(null), 1000)];
   };
 
   const armNovaStrike = () => {
@@ -342,8 +345,27 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
     setPhase('combat');
   };
 
+  // The six drawings are guard, step, wind-up, contact, follow-through and recoil.
+  const playTurn = (side: Attack, hit: () => void, finish: () => void) => {
+    timers.current.forEach(clearTimeout);
+    setDmgPopup(null);
+    setAttack(side);
+    setFrame(1);
+    timers.current = [
+      window.setTimeout(() => setFrame(2), 120),
+      window.setTimeout(() => { setFrame(3); hit(); }, 400),
+      window.setTimeout(() => setFrame(4), 575),
+      window.setTimeout(() => setFrame(1), 790),
+      window.setTimeout(() => setFrame(0), 980),
+      window.setTimeout(() => {
+        setAttack(null);
+        setDmgPopup(null);
+        finish();
+      }, side === 'hero' ? 1120 : 1600),
+    ];
+  };
+
   const handleMathResult = (isCorrect: boolean, q: Question) => {
-    setTurnBusy(true);
     questionResultsRef.current.push({ questionId: q.id, isCorrect });
     setAnswered((a) => a + 1);
 
@@ -369,43 +391,34 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
 
       const finalDmg = Math.round(baseDmg * critMultiplier * comboMult * bossBonus * novaMult);
 
-      if (novaArmed && ultReady) {
-        setUltCharge(0);
-        setNovaArmed(false);
-        sfx.emp();
-      } else {
-        setUltCharge((u) => Math.min(ultNeeded, u + 1));
-        if (isCrit) sfx.crit();
-      }
-
-      if ((perks.vamp || 0) > 0) {
-        setHp((h) => Math.min(maxHp, h + 8 * perks.vamp));
-      }
-
       const nextEnemyHp = Math.max(0, enemy.hp - finalDmg);
-      setTotalDamage((d) => d + finalDmg);
-      setEnemyFlash(true);
-      setDmgPopup({
-        text: `${novaMult > 1 ? 'NOVA! ' : isCrit ? 'CRIT! ' : ''}-${finalDmg}`,
-        side: 'enemy',
-        color: novaMult > 1 ? '#00f0ff' : isCrit ? '#ffb020' : '#f8fafc',
-      });
-
-      const hitPoints = Math.round(finalDmg * 0.45 * greedMult);
-      const nextScore = score + hitPoints;
-      setScore(nextScore);
-
-      window.setTimeout(() => {
-        setEnemyFlash(false);
-        setDmgPopup(null);
-
+      const nextScore = score + Math.round(finalDmg * 0.45 * greedMult);
+      playTurn('hero', () => {
+        if (novaMult > 1) {
+          setUltCharge(0);
+          setNovaArmed(false);
+          sfx.emp();
+        } else {
+          setUltCharge((u) => Math.min(ultNeeded, u + 1));
+          if (isCrit) sfx.crit();
+          else sfx.explosion();
+        }
+        if (perks.vamp) setHp((h) => Math.min(maxHp, h + 8 * perks.vamp));
+        setEnemy({ ...enemy, hp: nextEnemyHp });
+        setTotalDamage((d) => d + finalDmg);
+        setDmgPopup({
+          text: `${novaMult > 1 ? 'NOVA! ' : isCrit ? 'CRIT! ' : ''}-${finalDmg}`,
+          side: 'enemy',
+          color: novaMult > 1 ? '#00f0ff' : isCrit ? '#ffb020' : '#f8fafc',
+        });
+        setScore(nextScore);
+      }, () => {
         if (nextEnemyHp <= 0) {
           sfx.victory();
           const clearBonus = Math.round((enemy.isBoss ? 550 : 180) * greedMult);
           const totalAfterClear = nextScore + clearBonus;
           const nextBosses = enemy.isBoss ? bossesSlain + 1 : bossesSlain;
           setBossesSlain(nextBosses);
-          setTurnBusy(false);
           openPerkDraft(floor + 1, totalAfterClear, enemy.isBoss);
         } else {
           // Boss charging cycle
@@ -432,23 +445,19 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
             turnsUntilCharge: nextTurns,
           });
           setCurrentQ(deck.draw());
-          setTurnBusy(false);
         }
-      }, 780);
+      });
     } else {
       // Wrong answer -> Enemy counterattack!
       deck.requeueMissed(q);
 
       if (secondWindReady) {
-        setSecondWindReady(false);
-        sfx.shield();
-        setDmgPopup({ text: 'SECOND WIND BLOCKED!', side: 'hero', color: '#00f0ff' });
-        setCombatLog('Second Wind negated the strike and preserved your streak!');
-        window.setTimeout(() => {
-          setDmgPopup(null);
-          setCurrentQ(deck.draw());
-          setTurnBusy(false);
-        }, 900);
+        playTurn('block', () => {
+          setSecondWindReady(false);
+          sfx.shield();
+          setDmgPopup({ text: 'SECOND WIND BLOCKED!', side: 'hero', color: '#00f0ff' });
+          setCombatLog('Second Wind negated the strike and preserved your streak!');
+        }, () => setCurrentQ(deck.draw()));
         return;
       }
 
@@ -459,34 +468,44 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
       const nextShield = shield - absorbed;
       const nextHp = Math.max(0, hp - hpLoss);
 
-      setShield(nextShield);
-      setHp(nextHp);
-      setHeroFlash(true);
-      setDmgPopup({
-        text: absorbed > 0 && hpLoss === 0 ? `SHIELD -${absorbed}` : `-${hpLoss} HP`,
-        side: 'hero',
-        color: '#ff3366',
-      });
-      setCombatLog(`${enemy.name} countered for ${rawAtk} DMG!`);
-
-      window.setTimeout(() => {
-        setHeroFlash(false);
-        setDmgPopup(null);
+      playTurn('foe', () => {
+        setShield(nextShield);
+        setHp(nextHp);
+        if (hpLoss) sfx.explosion();
+        else sfx.shield();
+        setDmgPopup({
+          text: absorbed > 0 && hpLoss === 0 ? `SHIELD -${absorbed}` : `-${hpLoss} HP`,
+          side: 'hero',
+          color: '#ff3366',
+        });
+        setCombatLog(`${enemy.name} countered for ${rawAtk} DMG!`);
+      }, () => {
         setEnemy((prev) => ({ ...prev, isCharging: false }));
 
         if (nextHp <= 0) {
-          setTurnBusy(false);
           const finalTotal = score + maxStreak * 40;
           setScore(finalTotal);
           finishRun(finalTotal, floor - 1, bossesSlain);
         } else {
           setCurrentQ(deck.draw());
-          setTurnBusy(false);
         }
-      }, 880);
+      });
     }
   };
 
+  const contact = frame === 3 || frame === 4;
+  const heroAttacks = attack === 'hero';
+  const fighter = (side: 'hero' | 'foe', art: string, name: string, health: number) => {
+    const attacking = attack === side || (side === 'foe' && attack === 'block');
+    const hurt = contact && !attacking && attack !== 'block';
+    const motion = !health ? 'fallen' : attacking ? 'lunge' : hurt ? 'hit' : '';
+    const pose = !health || hurt ? 5 : attacking ? frame : contact ? 1 : 0;
+    return (
+      <div className={`fighter ${side} ${art} ${motion}`}>
+        <img src={`/art/duel/${art}.webp`} alt={name} style={{ objectPosition: `${pose * 20}% center` }} />
+      </div>
+    );
+  };
   const critical = dmgPopup?.text.startsWith('CRIT!');
   const nova = dmgPopup?.text.startsWith('NOVA!');
 
@@ -527,6 +546,7 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
+              disabled={turnBusy}
               onClick={() => finishRun(score + maxStreak * 40, floor - 1, bossesSlain)}
             >
               <Flag size={14} /> Bank Score
@@ -677,14 +697,11 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
               </div>
             </div>
 
-            <div className={`stage ${enemy.isBoss ? 'rift' : ''} ${heroFlash || critical ? 'impact' : ''}`}>
-              <div className={`fighter hero ${enemyFlash ? 'lunge' : heroFlash ? 'hit' : ''}`}>
-                <img src={`/art/${heroClass.id}.webp`} alt={heroClass.name} />
-              </div>
-              <div className={`fighter foe ${heroFlash ? 'lunge' : enemyFlash ? 'hit' : ''}`}>
-                <img src={`/art/${enemy.art}.webp`} alt={enemy.name} />
-              </div>
-              {enemyFlash && <div className={`strike ${heroClass.id}`} />}
+            <div className={`stage ${enemy.isBoss ? 'rift' : ''} ${contact && (critical || attack === 'foe') ? 'impact' : ''}`}>
+              {fighter('hero', heroClass.id, heroClass.name, hp)}
+              {fighter('foe', enemy.art, enemy.name, enemy.hp)}
+              {contact && <div className={`strike ${heroAttacks ? heroClass.id : 'counter'}`} />}
+              {contact && attack === 'block' && <div className="guard" />}
               {dmgPopup && (
                 <strong className={`damage ${dmgPopup.side}`} style={{ color: dmgPopup.color }}>
                   {dmgPopup.text}
@@ -769,6 +786,7 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
               streak={streak}
               accentColor="violet"
               disabled={turnBusy}
+              immediateResult
               headerNote={`Floor ${floor} • Turn-Based`}
               onResult={handleMathResult}
             />

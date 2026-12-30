@@ -12,6 +12,7 @@ interface QuestionPanelProps {
   disabled?: boolean;
   headerNote?: string;
   compact?: boolean;
+  immediateResult?: boolean;
   onResult: (isCorrect: boolean, question: Question) => void;
 }
 
@@ -24,6 +25,7 @@ export const QuestionPanel: React.FC<QuestionPanelProps> = ({
   disabled = false,
   headerNote,
   compact = false,
+  immediateResult = false,
   onResult,
 }) => {
   const [typedValue, setTypedValue] = useState('');
@@ -34,11 +36,12 @@ export const QuestionPanel: React.FC<QuestionPanelProps> = ({
   const answeredLockRef = useRef(false);
 
   useEffect(() => {
+    if (disabled) return;
     setTypedValue('');
     setSelectedOption(null);
     setFeedback(null);
     answeredLockRef.current = false;
-    if (question.type === 'typed' && !disabled) {
+    if (question.type === 'typed') {
       setTimeout(() => inputRef.current?.focus(), 40);
     }
   }, [question.id, disabled]);
@@ -52,6 +55,8 @@ export const QuestionPanel: React.FC<QuestionPanelProps> = ({
     } else {
       sfx.wrong();
     }
+    // The dungeon plays its turn while the solution stays visible.
+    if (immediateResult) return onResult(isCorrect, question);
     const delayMs = isCorrect ? 650 : 1450;
     window.setTimeout(() => {
       onResult(isCorrect, question);

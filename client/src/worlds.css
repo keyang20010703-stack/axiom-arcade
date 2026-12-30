@@ -249,48 +249,76 @@
 .rift::before, .rift::after { filter: hue-rotate(120deg); }
 .fighter {
   position: absolute;
-  bottom: 7%;
-  left: 8%;
-  width: 34%;
-  height: 80%;
-  --rush: 71%;
-  --tilt: 9deg;
+  width: 42%;
+  aspect-ratio: 1;
+  bottom: 4%;
+  left: 3%;
+  --rush: 81%;
+  --back: -8%;
+  --lift: -3%;
 }
-.fighter.foe { left: auto; right: 8%; --rush: -71%; --tilt: -9deg; }
-.rift .foe { height: 92%; width: 41%; right: 4%; }
+.fighter.foe { left: auto; right: 3%; --rush: -81%; --back: 8%; }
+.fighter.hacker { --rush: 95%; --lift: -12%; }
+.fighter.mage { --rush: 18%; }
+.rift .foe { width: 45%; --rush: -70%; }
 .fighter::before {
   content: '';
   position: absolute;
-  inset: 88% 5% -6%;
+  inset: 88% 5% -4%;
   background: radial-gradient(ellipse, #05010df5, transparent 70%);
 }
-.fighter img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; transform-origin: bottom; animation: breathe 2.8s ease-in-out infinite alternate; }
+.fighter img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: bottom;
+  animation: breathe 1.8s ease-in-out infinite alternate;
+}
 .foe img { animation-delay: -1.2s; }
-.fighter.lunge { animation: charge .56s ease-in-out; z-index: 1; }
-.fighter.hit { animation: wound .42s .19s; }
-.stage.impact { animation: shake .27s .2s; }
-.strike {
+.fighter:is(.eye, .wraith, .boss-3) img { animation-name: hover-foe; }
+.fighter.hit { z-index: 1; animation: wound .39s both; }
+.fighter.lunge { z-index: 2; animation: charge 1s both; }
+.fighter:is(.lunge, .hit, .fallen) img { animation: none; }
+.fighter.fallen { animation: fall .66s both; }
+.stage.impact { animation: shake .22s; }
+.strike, .guard {
   position: absolute;
-  inset: 18% 18% 16% 34%;
+  pointer-events: none;
+  z-index: 3;
+  inset: 9% 12% 7% 36%;
   border: solid #fff;
   border-width: 0 0 10px;
   border-radius: 50%;
-  filter: drop-shadow(0 0 6px cyan);
-  animation: slash .38s .15s both;
-  z-index: 2;
+  filter: drop-shadow(0 0 7px #38bdff);
+  animation: slash .34s both;
 }
-.strike.hacker { border-bottom: 11px double #88ffb7; filter: drop-shadow(0 0 7px #10b981); }
-.strike.mage { inset: 37% auto auto 31%; height: 26%; aspect-ratio: 1; background: radial-gradient(white 18%,#c49aff 45%,#672afa 65%); animation: orb .46s .1s both; }
+.strike.counter { inset: 9% 36% 7% 12%; scale: -1 1; filter: drop-shadow(0 0 9px #ff2e5b); }
+.strike.hacker { border-bottom: 12px double #88ffb7; filter: drop-shadow(0 0 7px #10b981); }
+.strike.mage {
+  inset: 40% auto auto 46%;
+  height: 19%;
+  aspect-ratio: 1;
+  background: radial-gradient(white 18%,#edb7ff 45%,#7623e8 65%);
+  border: 3px solid #ffde94;
+  animation: orb .36s both;
+}
+.guard {
+  inset: 8% 57% 6% 6%;
+  background: radial-gradient(transparent 45%,#10b98199);
+  border: 3px solid #adfffd;
+  animation: popIn .18s both;
+}
 .damage {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   right: 6%;
   top: 18%;
   font: italic 1000 clamp(22px, 3.4vw, 48px)/1 Impact, 'Arial Black', sans-serif;
   paint-order: stroke fill;
   -webkit-text-stroke: 5px #110412;
   text-shadow: 4px 6px 0 #8a0425;
-  animation: smash .54s .17s both;
+  animation: smash .54s both;
 }
 .damage.hero { left: 6%; right: auto; font-size: clamp(16px, 2.2vw, 30px); }
 .nova-flare {
@@ -302,14 +330,24 @@
   animation: nova .68s both;
 }
 @keyframes flicker { to { opacity: .45; transform: scaleY(.75); } }
-@keyframes breathe { to { transform: scaleY(1.035) translateY(-1%); } }
-@keyframes charge { 38%, 53% { transform: translateX(var(--rush)) rotate(var(--tilt)); } }
-@keyframes wound {
-  15%, 55% { filter: brightness(1.9) sepia(1) saturate(12) hue-rotate(315deg); transform: translateX(5%); }
-  32%, 76% { transform: translateX(-4%); }
+@keyframes breathe { to { transform: scaleY(1.035); } }
+@keyframes hover-foe { to { transform: translateY(-5%); } }
+@keyframes charge {
+  24% { transform: translateX(var(--back)); animation-timing-function: ease-in; }
+  40%, 56% { transform: translate(var(--rush), var(--lift)); }
+  70% { transform: translateX(calc(var(--rush) * .85)); }
 }
-@keyframes slash { from { transform: rotate(-85deg) scale(.4); } to { transform: rotate(14deg) scale(1.3); opacity: 0; } }
-@keyframes orb { to { transform: translateX(450%) scale(1.7); opacity: 0; } }
+@keyframes wound {
+  12% { filter: brightness(3); }
+  40% { transform: translate(var(--back), -5%); filter: sepia(1) saturate(8) hue-rotate(-45deg); }
+}
+@keyframes fall {
+  10% { filter: brightness(3); }
+  40% { transform: translate(var(--back), -4%); }
+  to { transform: translate(var(--back), 18%); opacity: 0; }
+}
+@keyframes slash { from { transform: rotate(-85deg) scale(.4); } to { transform: rotate(14deg) scale(1.1); opacity: 0; } }
+@keyframes orb { 40% { transform: translateX(250%); } to { transform: translateX(270%) scale(3); opacity: 0; } }
 @keyframes smash { from { opacity: 0; transform: scale(.3); } 24% { transform: scale(1.17) rotate(-10deg); } to { transform: translateY(-17%) rotate(-7deg); } }
 @keyframes nova { from { opacity: 0; transform: scale(.1); } 36% { opacity: .93; } to { transform: scale(1.7); opacity: 0; } }
 
