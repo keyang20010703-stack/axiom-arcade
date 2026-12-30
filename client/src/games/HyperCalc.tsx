@@ -1,3 +1,4 @@
+import { glow, sprite, useSprites, type SpriteSet } from './art';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Rocket,
@@ -87,6 +88,90 @@ interface Particle {
 const W = 820;
 const H = 500;
 
+const FLIGHT_ART = ['nebula', 'ship-1', 'ship-2', 'ship-3', 'ship-4',
+  'asteroid', 'scout', 'interceptor', 'dreadnought'];
+const HULLS = ['Ion Interceptor', 'Twin Comet', 'Shadow Trident', 'Solar Vanguard'];
+const HALF_SPAN = W * .23;
+
+// The outer wings taper towards their tips. Keep the collision volume inside the shield.
+function overlaps(e: SpaceEnemy, x: number, y: number, radius: number) {
+  if (e.kind !== 'boss') return Math.hypot(e.x - x, e.y - y) < e.radius + radius;
+  return ((e.x - x) / (HALF_SPAN * .93 + radius)) ** 2 +
+    ((e.y - y) / (64 + radius)) ** 2 < 1;
+}
+
+function flagship(ctx: CanvasRenderingContext2D, art: SpriteSet, health: number, time: number) {
+  const span = HALF_SPAN;
+  ctx.drawImage(art.dreadnought, -span, -80, span * 2, 160);
+  ctx.beginPath();
+  ctx.moveTo(-span - 12, 0);
+  ctx.lineTo(-span * .68, -83);
+  ctx.lineTo(span * .68, -83);
+  ctx.lineTo(span + 12, 0);
+  ctx.lineTo(span * .68, 83);
+  ctx.lineTo(-span * .68, 83);
+  ctx.closePath();
+  ctx.fillStyle = '#ae69ff18';
+  ctx.fill();
+  ctx.strokeStyle = health > .3 ? '#be94ffb0' : '#ff604499';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  if (health < .3) {
+    for (const offset of [-100, 65, 108]) {
+      for (let i = 0; i < 7; i++) {
+        const p = (time / 760 + i / 7 + Math.abs(offset)) % 1;
+        const x = offset + 16 * Math.sin(offset + i) * p;
+        glow(ctx, x, 6 - 85 * p, 9 + p * 20, '#24212daa');
+        glow(ctx, offset - 2 * (x - offset), 13 - 55 * p, 4 * (1 - p), '#ffcf5d');
+      }
+      glow(ctx, offset, 8, 22 + 6 * Math.sin(time / 40 + offset), '#ff6a0b');
+    }
+  }
+}
+
+function drawShot(ctx: CanvasRenderingContext2D, b: Bullet) {
+  const length = b.homing ? 42 : b.fromEnemy ? 12 : 24;
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.rotate(Math.atan2(b.vy, b.vx));
+  const trail = ctx.createLinearGradient(-length, 0, 2, 0);
+  trail.addColorStop(0, 'transparent');
+  trail.addColorStop(.68, b.color);
+  trail.addColorStop(1, '#fff');
+  ctx.fillStyle = trail;
+  ctx.beginPath();
+  ctx.ellipse(-length * .45, 0, length * .64, b.radius * .8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  glow(ctx, 0, 0, b.radius * 2.4, b.color);
+  if (b.homing) {
+    ctx.fillStyle = '#e3cbff';
+    ctx.beginPath();
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-6, 5);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-6, -5);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function HangarDisplay({ level }: { level: number }) {
+  return (
+    <div className="hangar-display">
+      <img key={level} src={`/art/ship-${level}.webp`} alt={HULLS[level - 1]} />
+      <div>
+        <small>HULL 0{level} / 04</small>
+        <h2>{HULLS[level - 1]}</h2>
+        <div className="hull-lineup">
+          {HULLS.map((name, i) =>
+            <img key={name} title={name} alt={name} aria-current={level === i + 1}
+              src={`/art/ship-${i + 1}.webp`} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const HyperCalc: React.FC<HyperCalcProps> = ({
   student,
   questions,
@@ -95,6 +180,8 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
   onStudentUpdated,
   onOpenLeaderboard,
 }) => {
+  const { art, loading } = useSprites(FLIGHT_ART);
+  const scale = Math.min(1.5, window.devicePixelRatio || 1);
   const deck = useMemo(() => new QuestionDeck(questions), [questions]);
   const qsPerWave = Math.max(2, Math.min(5, settings.hypercalcQuestionsPerWave || 3));
 
@@ -140,6 +227,8 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
   });
 
   const flightRef = useRef({
+    bank: 0,
+    blasts: [] as { x: number; y: number; age: number; size: number }[],
     shipX: W / 2,
     shipY: H - 72,
     invuln: 0,
@@ -152,12 +241,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
     enemies: [] as SpaceEnemy[],
     gems: [] as Gem[],
     particles: [] as Particle[],
-    stars: Array.from({ length: 70 }, () => ({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      speed: 35 + Math.random() * 140,
-      size: 1 + Math.random() * 2,
-    })),
+    stars: [] as { x: number; y: number; speed: number; size: number }[],
     shield: 5,
     score: 0,
     kills: 0,
@@ -273,6 +357,13 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
     sfx.upgrade();
     const waveDuration = wave % 3 === 0 ? 20 : 16;
     const f = flightRef.current;
+    f.bank = 0;
+    f.blasts = [];
+    f.stars = Array.from({ length: 108 }, (_, i) => ({
+      x: Math.random() * W, y: Math.random() * H,
+      speed: 55 + (i % 3) * 100 + Math.random() * 65, size: .9 + (i % 3) * .76,
+    }));
+    pointerRef.current.active = false;
     f.shipX = W / 2;
     f.shipY = H - 72;
     f.invuln = 1.2;
@@ -324,7 +415,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
 
   // 60fps Manual Arcade Flight Loop
   useEffect(() => {
-    if (phase !== 'combat_flight') return;
+    if (phase !== 'combat_flight' || !art) return;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -369,6 +460,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
       }
 
       // 2. Manual Ship Piloting (Keyboard + Mouse/Touch)
+      const previousX = f.shipX;
       const moveSpeed = 370;
       const k = keysRef.current;
       let dx = 0;
@@ -391,6 +483,8 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
 
       f.shipX = Math.max(24, Math.min(W - 24, f.shipX));
       f.shipY = Math.max(55, Math.min(H - 26, f.shipY));
+      const turn = (f.shipX - previousX) / Math.max(.01, dt * moveSpeed);
+      f.bank += (Math.min(1, Math.max(-1, turn)) - f.bank) * Math.min(1, dt * 10);
       if (f.invuln > 0) f.invuln -= dt;
       if (f.flashAlpha > 0) f.flashAlpha = Math.max(0, f.flashAlpha - dt * 1.8);
 
@@ -563,7 +657,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
           }
         } else {
           for (const e of f.enemies) {
-            if (Math.hypot(b.x - e.x, b.y - e.y) < e.radius + b.radius) {
+            if (overlaps(e, b.x, b.y, b.radius)) {
               e.hp -= b.dmg;
               f.bullets.splice(i, 1);
               f.particles.push({
@@ -591,16 +685,17 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
           if (e.y < 95) e.y += e.vy * dt;
           else {
             e.x += e.vx * dt;
-            if (e.x < 80 || e.x > W - 80) e.vx *= -1;
+            if (e.x < HALF_SPAN + 12 || e.x > W - HALF_SPAN - 12) e.vx *= -1;
           }
           e.shootTimer -= dt;
           if (e.shootTimer <= 0) {
             e.shootTimer = Math.max(0.75, 1.45 - wave * 0.04);
             for (const spread of [-0.38, 0, 0.38]) {
-              const ang = Math.atan2(f.shipY - e.y, f.shipX - e.x) + spread;
+              const muzzle = e.x + spread * 290;
+              const ang = Math.atan2(f.shipY - e.y - 38, f.shipX - muzzle) + spread;
               f.bullets.push({
-                x: e.x,
-                y: e.y + 24,
+                x: muzzle,
+                y: e.y + 38,
                 vx: Math.cos(ang) * 210 * enemySpeedScale,
                 vy: Math.sin(ang) * 210 * enemySpeedScale,
                 dmg: 1,
@@ -647,7 +742,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
           f.score += pts;
           setScore(f.score);
 
-          // Particles
+          f.blasts.push({ x: e.x, y: e.y, age: 0, size: e.kind === 'boss' ? 198 : 60 });
           const count = e.kind === 'boss' ? 32 : 12;
           for (let p = 0; p < count; p++) {
             const a = Math.random() * Math.PI * 2;
@@ -690,7 +785,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
         }
 
         // Collision with player ship
-        if (f.invuln <= 0 && Math.hypot(e.x - f.shipX, e.y - f.shipY) < e.radius + 16) {
+        if (f.invuln <= 0 && overlaps(e, f.shipX, f.shipY, 16)) {
           if (e.kind !== 'boss') f.enemies.splice(i, 1);
           f.shield--;
           f.invuln = 1.2;
@@ -753,135 +848,102 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.fillStyle = '#050814';
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          ctx.drawImage(art.nebula, -16 - (f.shipX - W / 2) * .036, -24 + f.shipY * .04, W + 32, H + 32);
+          ctx.fillStyle = '#08061a59';
           ctx.fillRect(0, 0, W, H);
-
-          // Stars
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
           for (const s of f.stars) {
-            ctx.fillStyle = overdriveBonus >= 1.5 ? 'rgba(236, 72, 153, 0.7)' : 'rgba(148, 163, 184, 0.65)';
-            ctx.fillRect(s.x, s.y, s.size, s.size * (overdriveBonus >= 1.5 ? 3.5 : 1.6));
+            const warp = overdriveBonus >= 1.5;
+            ctx.fillStyle = warp ? s.size > 1.9 ? '#ffb342ae' : '#b564ff99' : '#dadfffab';
+            ctx.fillRect(s.x, s.y, s.size * .65, warp ? s.speed * .12 : s.size * 1.3);
           }
+          ctx.restore();
 
-          // Gems
           for (const g of f.gems) {
             ctx.save();
-            ctx.fillStyle = g.kind === 'shield' ? '#10b981' : '#ffb020';
-            ctx.shadowColor = ctx.fillStyle;
-            ctx.shadowBlur = 10;
             ctx.translate(g.x, g.y);
-            ctx.rotate(Math.PI / 4);
-            ctx.fillRect(-5, -5, 10, 10);
-            ctx.restore();
-          }
-
-          // Bullets
-          for (const b of f.bullets) {
-            ctx.save();
-            ctx.fillStyle = b.color;
-            ctx.shadowColor = b.color;
-            ctx.shadowBlur = 10;
+            const colour = g.kind === 'shield' ? '#10e59d' : '#ffb020';
+            glow(ctx, 0, 0, 16, colour);
+            ctx.strokeStyle = '#fff';
+            ctx.fillStyle = colour;
             ctx.beginPath();
-            ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
-
-          // Enemies
-          for (const e of f.enemies) {
-            ctx.save();
-            ctx.translate(e.x, e.y);
-            ctx.fillStyle = e.color;
-            ctx.shadowColor = e.color;
-            ctx.shadowBlur = e.kind === 'boss' ? 20 : 10;
-
-            if (e.kind === 'asteroid') {
-              ctx.rotate(e.angle);
-              ctx.beginPath();
-              for (let s = 0; s < 7; s++) {
-                const a = (Math.PI * 2 * s) / 7;
-                const rad = e.radius * (s % 2 === 0 ? 1 : 0.78);
-                if (s === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-                else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-              }
-              ctx.closePath();
-              ctx.fill();
-            } else if (e.kind === 'boss') {
-              ctx.beginPath();
-              ctx.moveTo(0, e.radius);
-              ctx.lineTo(-e.radius * 1.2, -e.radius * 0.4);
-              ctx.lineTo(-e.radius * 0.5, -e.radius);
-              ctx.lineTo(e.radius * 0.5, -e.radius);
-              ctx.lineTo(e.radius * 1.2, -e.radius * 0.4);
-              ctx.closePath();
-              ctx.fill();
-            } else {
-              // Fighter triangle pointing down
-              ctx.beginPath();
-              ctx.moveTo(0, e.radius);
-              ctx.lineTo(-e.radius, -e.radius * 0.8);
-              ctx.lineTo(0, -e.radius * 0.35);
-              ctx.lineTo(e.radius, -e.radius * 0.8);
-              ctx.closePath();
-              ctx.fill();
-            }
-            ctx.restore();
-
-            // HP bar for damaged / boss
-            if (e.kind === 'boss' || e.hp < e.maxHp) {
-              const bw = e.kind === 'boss' ? 76 : 30;
-              ctx.fillStyle = 'rgba(0,0,0,0.7)';
-              ctx.fillRect(e.x - bw / 2, e.y - e.radius - 10, bw, 5);
-              ctx.fillStyle = e.kind === 'boss' ? '#ff3366' : '#ffb020';
-              ctx.fillRect(e.x - bw / 2, e.y - e.radius - 10, bw * Math.max(0, e.hp / e.maxHp), 5);
-            }
-          }
-
-          // Player Starfighter
-          if (f.invuln <= 0 || Math.floor(now / 70) % 2 === 0) {
-            ctx.save();
-            ctx.translate(f.shipX, f.shipY);
-
-            // Engine flame
-            ctx.fillStyle = '#00f0ff';
-            ctx.beginPath();
-            ctx.moveTo(-6, 16);
-            ctx.lineTo(0, 26 + Math.random() * 8);
-            ctx.lineTo(6, 16);
-            ctx.closePath();
-            ctx.fill();
-
-            // Hull
-            ctx.fillStyle = '#f8fafc';
-            ctx.strokeStyle = '#00f0ff';
-            ctx.lineWidth = 2;
-            ctx.shadowColor = '#00f0ff';
-            ctx.shadowBlur = 14;
-            ctx.beginPath();
-            ctx.moveTo(0, -22);
-            ctx.lineTo(18, 16);
+            ctx.moveTo(0, -9);
+            ctx.lineTo(6, -2);
             ctx.lineTo(0, 9);
-            ctx.lineTo(-18, 16);
+            ctx.lineTo(-6, -2);
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
-
-            // Cockpit
-            ctx.fillStyle = '#ec4899';
-            ctx.beginPath();
-            ctx.ellipse(0, -3, 4, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(-3, -2, 6, 2);
+            if (g.kind === 'shield') ctx.fillRect(-1, -4, 2, 6);
             ctx.restore();
           }
 
-          // Particles
-          for (const p of f.particles) {
+          for (const e of f.enemies) {
             ctx.save();
-            ctx.globalAlpha = p.ttl / p.maxTtl;
-            ctx.fillStyle = p.color;
-            ctx.fillRect(p.x, p.y, p.size, p.size);
+            ctx.translate(e.x, e.y);
+            const boss = e.kind === 'boss';
+            if (boss) flagship(ctx, art, e.hp / e.maxHp, now);
+            else {
+              if (e.kind === 'asteroid') ctx.rotate(e.angle);
+              sprite(ctx, art[e.kind], 0, 0, e.radius * 2.35);
+            }
             ctx.restore();
+            if (boss || e.hp < e.maxHp) {
+              const bw = boss ? 230 : 30;
+              const y = boss ? Math.max(4, e.y - 91) : e.y - e.radius - 10;
+              ctx.fillStyle = '#08061a';
+              ctx.fillRect(e.x - bw / 2, y, bw, 5);
+              ctx.fillStyle = boss ? '#ff2a85' : '#ff9f1c';
+              ctx.fillRect(e.x - bw / 2, y, bw * Math.max(0, e.hp / e.maxHp), 5);
+            }
           }
 
+          ctx.save();
+          ctx.translate(f.shipX, f.shipY);
+          ctx.rotate(f.bank * .24);
+          ctx.scale(1 - Math.abs(f.bank) * .19, 1);
+          const level = upgrades.cannonLevel;
+          const jet = level === 4 ? '#ffb32d' : level === 3 ? '#ff2a85' : '#00f0ff';
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.scale(1, 1.35 + .2 * Math.sin(now / 22));
+          for (const offset of level === 1 ? [0] : [-9, 9]) {
+            glow(ctx, offset, 18, 13, jet);
+            glow(ctx, offset, 14, 7, '#fff');
+          }
+          ctx.restore();
+          if (f.invuln > 0) ctx.globalAlpha = .67 + .3 * Math.sin(now / 49);
+          sprite(ctx, art[`ship-${level}`], 0, 0, 46 + 2 * level);
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          for (const b of f.bullets) drawShot(ctx, b);
+          for (const p of f.particles) {
+            ctx.globalAlpha = p.ttl / p.maxTtl;
+            glow(ctx, p.x, p.y, p.size * 2, p.color);
+          }
+          for (let i = f.blasts.length - 1; i >= 0; i--) {
+            const fx = f.blasts[i];
+            fx.age += dt;
+            if (fx.age > .55) { f.blasts.splice(i, 1); continue; }
+            const progress = fx.age / .55;
+            const r = fx.size * Math.sqrt(progress);
+            ctx.globalAlpha = 1 - progress;
+            glow(ctx, fx.x, fx.y, r + 6, '#ff3f0c');
+            glow(ctx, fx.x, fx.y, .66 * r, '#ffb024');
+            glow(ctx, fx.x, fx.y, .36 * r, '#fff');
+            ctx.beginPath();
+            ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2);
+            ctx.lineWidth = 3 - 2 * progress;
+            ctx.strokeStyle = '#ffa52e';
+            ctx.stroke();
+          }
+          ctx.restore();
           // Nova Flash
           if (f.flashAlpha > 0) {
             ctx.fillStyle = `rgba(0, 240, 255, ${f.flashAlpha})`;
@@ -895,7 +957,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [phase, wave, upgrades, overdriveBonus, settings.classroomPace]);
+  }, [art, scale, phase, wave, upgrades, overdriveBonus, settings.classroomPace]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1003,6 +1065,8 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
     setStatusMsg(`Warp Reload: Answer ${qsPerWave} math questions to charge your weapons!`);
   };
 
+  if (!art) return loading;
+
   return (
     <div className="container">
       {/* Header HUD */}
@@ -1056,51 +1120,53 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
 
       {/* PHASE 1: WARP RELOAD (100% Focused Math Charging) */}
       {phase === 'warp_reload' && (
-        <div style={{ maxWidth: 820, margin: '0 auto' }}>
-          <div
-            className="glass-panel"
-            style={{
-              padding: '14px 18px',
-              marginBottom: 14,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 10,
-              borderColor: 'rgba(236, 72, 153, 0.35)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Zap size={18} color="#f472b6" />
-              <div>
-                <div className="font-display" style={{ fontSize: 15, fontWeight: 800 }}>
-                  STEP 1: WARP RELOAD — WAVE {wave}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Space paused! Answer {qsPerWave} questions accurately for Tech Credits & Overdrive Score Bonus.
+        <div className="warp-layout">
+          <div className="glass-panel flight-panel">
+            <HangarDisplay level={upgrades.cannonLevel} />
+            <div
+              className="glass-panel"
+              style={{
+                padding: '14px 18px',
+                marginBottom: 14,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+                borderColor: 'rgba(236, 72, 153, 0.35)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Zap size={18} color="#f472b6" />
+                <div>
+                  <div className="font-display" style={{ fontSize: 15, fontWeight: 800 }}>
+                    STEP 1: WARP RELOAD — WAVE {wave}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Flight paused. Solve {qsPerWave} questions to earn Tech Credits. A perfect reload gives you 1.5× Overdrive.
+                  </div>
                 </div>
               </div>
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {Array.from({ length: qsPerWave }).map((_, i) => (
-                <div
-                  key={i}
-                  style={{
-                    width: 28,
-                    height: 10,
-                    borderRadius: 99,
-                    background:
-                      i < reloadCount
-                        ? '#ec4899'
-                        : i === reloadCount
-                          ? 'rgba(0, 240, 255, 0.7)'
-                          : 'rgba(148, 163, 184, 0.2)',
-                  }}
-                />
-              ))}
+              <div style={{ display: 'flex', gap: 6 }}>
+                {Array.from({ length: qsPerWave }).map((_, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      width: 28,
+                      height: 10,
+                      borderRadius: 99,
+                      background:
+                        i < reloadCount
+                          ? '#ec4899'
+                          : i === reloadCount
+                            ? 'rgba(0, 240, 255, 0.7)'
+                            : 'rgba(148, 163, 184, 0.2)',
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
-
           <QuestionPanel
             question={currentQ}
             streak={streak}
@@ -1113,7 +1179,8 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
 
       {/* PHASE 2: ROGUELITE SHIP UPGRADE HANGAR */}
       {phase === 'hangar_shop' && (
-        <div className="glass-panel anim-pop" style={{ padding: 24, maxWidth: 980, margin: '0 auto' }}>
+        <div className="glass-panel anim-pop hangar" style={{ padding: 20, maxWidth: 1100, margin: '0 auto' }}>
+          <HangarDisplay level={upgrades.cannonLevel} />
           <div
             style={{
               display: 'flex',
@@ -1125,7 +1192,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
             }}
           >
             <div>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
                 <span className="pill pill-cyan">STEP 2: SHIP TECH HANGAR</span>
                 {overdriveBonus >= 1.5 && (
                   <span className="pill pill-amber">
@@ -1193,6 +1260,13 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
               );
             })}
           </div>
+          <div className="radar-strip">
+            <strong>WAVE {wave} RADAR</strong>
+            <span><img src="/art/asteroid.webp" alt="" /> Crystal Asteroid</span>
+            <span><img src="/art/scout.webp" alt="" /> Neon Scout</span>
+            <span><img src="/art/interceptor.webp" alt="" /> Interceptor</span>
+            {wave % 3 === 0 && <span><img src="/art/dreadnought.webp" alt="" /> Dreadnought</span>}
+          </div>
         </div>
       )}
 
@@ -1210,7 +1284,7 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
                 gap: 8,
               }}
             >
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 <span className="pill pill-magenta font-mono">
                   <Crosshair size={13} /> TIME LEFT: {waveTimeLeft}s
                 </span>
@@ -1233,8 +1307,9 @@ export const HyperCalc: React.FC<HyperCalcProps> = ({
 
             <canvas
               ref={canvasRef}
-              width={W}
-              height={H}
+              width={Math.round(W * scale)}
+              height={Math.round(H * scale)}
+              aria-label="Starfighter combat. Use WASD, arrow keys, mouse or touch to fly."
               onPointerMove={handlePointerMove}
               onPointerDown={handlePointerMove}
               style={{

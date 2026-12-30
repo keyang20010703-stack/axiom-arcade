@@ -1,15 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Swords,
   Shield,
   Zap,
   Heart,
   Flame,
-  Sparkles,
   ArrowLeft,
-  Skull,
   Flag,
-  Crown,
 } from 'lucide-react';
 import type { PublicSettings, Question, QuestionResultLog, RunResponse, Student } from '../types';
 import { QuestionDeck } from '../utils/mathGrader';
@@ -60,7 +56,7 @@ const HERO_CLASSES: HeroClassDef[] = [
     startShield: 10,
     critMult: 1.85,
     ultHitsNeeded: 4,
-    color: '#a855f7',
+    color: '#c084fc',
   },
   {
     id: 'hacker',
@@ -93,6 +89,7 @@ const PERK_POOL: Perk[] = [
 ];
 
 interface EnemyState {
+  art: string;
   name: string;
   title: string;
   isBoss: boolean;
@@ -111,15 +108,11 @@ const BOSS_NAMES = [
   { name: 'PYTHAGORAS TITAN', title: 'Apex Boss', color: '#ff3366' },
 ];
 
-const MOB_NAMES = [
-  'Algebra Drone',
-  'Negative Wraith',
-  'Ratio Stalker',
-  'Surd Specter',
-  'Vertex Hound',
-  'Matrix Knight',
-  'Factor Fiend',
-  'Decimal Viper',
+const MOBS = [
+  { name: 'Algebra Cyclops', art: 'eye' },
+  { name: 'Negative Wraith', art: 'wraith' },
+  { name: 'Matrix Samurai', art: 'samurai' },
+  { name: 'Decimal Viper', art: 'viper' },
 ];
 
 function createEnemy(floor: number): EnemyState {
@@ -130,6 +123,7 @@ function createEnemy(floor: number): EnemyState {
     const maxHp = Math.round(170 + floor * 26);
     return {
       name: info.name,
+      art: `boss-${bossIdx + 1}`,
       title: `Floor ${floor} Boss`,
       isBoss: true,
       hp: maxHp,
@@ -140,10 +134,10 @@ function createEnemy(floor: number): EnemyState {
       isCharging: false,
     };
   }
-  const mobName = MOB_NAMES[(floor - 1) % MOB_NAMES.length];
+  const mob = MOBS[(floor - 1) % 5];
   const maxHp = Math.round(68 + floor * 15);
   return {
-    name: mobName,
+    ...mob,
     title: `Floor ${floor} Guardian`,
     isBoss: false,
     hp: maxHp,
@@ -295,7 +289,8 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
     if (!ultReady || turnBusy) return;
     sfx.upgrade();
     setNovaArmed((v) => !v);
-    setCombatLog('NOVA STRIKE armed! Next correct answer unleashes 2.6× damage + Stun!');
+    setCombatLog(novaArmed ? 'Nova Strike disarmed. Ultimate charge retained.' :
+      'NOVA STRIKE armed! Next correct answer unleashes 2.6× damage + Stun!');
   };
 
   const openPerkDraft = (nextFloor: number, updatedScore: number, wasBoss: boolean) => {
@@ -492,6 +487,9 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
     }
   };
 
+  const critical = dmgPopup?.text.startsWith('CRIT!');
+  const nova = dmgPopup?.text.startsWith('NOVA!');
+
   return (
     <div className="container">
       {/* Header Bar */}
@@ -552,30 +550,10 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
             {HERO_CLASSES.map((cls) => (
               <div
                 key={cls.id}
-                className="neon-card"
-                style={{ padding: 22, borderColor: `${cls.color}44` }}
+                className="neon-card hero-choice"
+                style={{ '--hero': cls.color } as React.CSSProperties}
               >
-                <div
-                  style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: 12,
-                    background: `${cls.color}22`,
-                    border: `1px solid ${cls.color}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginBottom: 14,
-                  }}
-                >
-                  {cls.id === 'knight' ? (
-                    <Shield size={24} color={cls.color} />
-                  ) : cls.id === 'mage' ? (
-                    <Sparkles size={24} color={cls.color} />
-                  ) : (
-                    <Zap size={24} color={cls.color} />
-                  )}
-                </div>
+                <img src={`/art/${cls.id}.webp`} alt="" />
                 <h3 className="font-display" style={{ margin: 0, fontSize: 19, color: cls.color }}>
                   {cls.name}
                 </h3>
@@ -603,78 +581,12 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
 
       {/* Active Arena + Question */}
       {phase === 'combat' && (
-        <div style={{ maxWidth: 980, margin: '0 auto' }}>
-          {/* Battle Stage */}
-          <div
-            className={`glass-panel ${heroFlash ? 'anim-shake' : ''}`}
-            style={{
-              padding: '22px 28px',
-              marginBottom: 16,
-              background:
-                'radial-gradient(circle at 50% 20%, rgba(168, 85, 247, 0.16), rgba(7, 11, 22, 0.96) 72%)',
-              borderColor: enemy.isBoss ? 'rgba(255, 51, 102, 0.55)' : 'rgba(168, 85, 247, 0.35)',
-              position: 'relative',
-            }}
-          >
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr auto 1fr',
-                alignItems: 'center',
-                gap: 20,
-              }}
-            >
-              {/* Hero Side */}
+        <div className="duel-layout">
+          <div className="glass-panel battle-panel">
+            <div className="duel-stats">
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>
-                  <div
-                    className="anim-float"
-                    style={{
-                      width: 68,
-                      height: 68,
-                      borderRadius: 18,
-                      background: `${heroClass.color}22`,
-                      border: `2px solid ${heroClass.color}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      boxShadow: `0 0 24px ${heroClass.color}44`,
-                      position: 'relative',
-                    }}
-                  >
-                    <Swords size={32} color={heroClass.color} />
-                    {dmgPopup?.side === 'hero' && (
-                      <div
-                        className="font-display anim-pop"
-                        style={{
-                          position: 'absolute',
-                          top: -26,
-                          whiteSpace: 'nowrap',
-                          fontSize: 16,
-                          fontWeight: 900,
-                          color: dmgPopup.color,
-                          textShadow: '0 2px 10px #000',
-                        }}
-                      >
-                        {dmgPopup.text}
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="font-display" style={{ fontSize: 16, fontWeight: 800 }}>
-                      {student.name}
-                    </div>
-                    <div style={{ fontSize: 12, color: heroClass.color, fontWeight: 600 }}>
-                      {heroClass.name}
-                    </div>
-                    {secondWindReady && (
-                      <span className="pill pill-cyan" style={{ marginTop: 4, fontSize: 10 }}>
-                        Second Wind Active
-                      </span>
-                    )}
-                  </div>
-                </div>
-
+                <strong>{student.name} · {heroClass.name}</strong>
+                {secondWindReady && <small>Second Wind Active</small>}
                 {/* Hero HP & Shield Bars */}
                 <div style={{ marginBottom: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
@@ -732,86 +644,9 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
                   </div>
                 </div>
               </div>
-
-              {/* Center VS */}
-              <div style={{ textAlign: 'center' }}>
-                <div
-                  className="font-display"
-                  style={{ fontSize: 22, fontWeight: 900, color: 'rgba(148,163,184,0.4)' }}
-                >
-                  VS
-                </div>
-                {enemy.isBoss && (
-                  <span className="pill pill-crimson" style={{ marginTop: 6 }}>
-                    <Crown size={12} /> BOSS
-                  </span>
-                )}
-              </div>
-
-              {/* Enemy Side */}
               <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: 14,
-                    marginBottom: 12,
-                  }}
-                >
-                  <div style={{ textAlign: 'right' }}>
-                    <div className="font-display" style={{ fontSize: 16, fontWeight: 800, color: enemy.color }}>
-                      {enemy.name}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {enemy.title} • ATK {enemy.isCharging ? `${Math.round(enemy.atk * 1.65)} (CHARGED!)` : enemy.atk}
-                    </div>
-                    {enemy.isCharging && (
-                      <span className="pill pill-crimson" style={{ marginTop: 4, fontSize: 10 }}>
-                        CHARGING HEAVY STRIKE!
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className={enemyFlash ? 'anim-shake' : 'anim-float'}
-                    style={{
-                      width: enemy.isBoss ? 80 : 68,
-                      height: enemy.isBoss ? 80 : 68,
-                      borderRadius: enemy.isBoss ? 22 : 18,
-                      background: enemyFlash ? '#ffffff' : `${enemy.color}22`,
-                      border: `2.5px solid ${enemy.color}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      boxShadow: `0 0 28px ${enemy.color}55`,
-                      position: 'relative',
-                      transition: 'background 0.12s ease',
-                    }}
-                  >
-                    {enemy.isBoss ? (
-                      <Crown size={36} color={enemyFlash ? '#060913' : enemy.color} />
-                    ) : (
-                      <Skull size={32} color={enemyFlash ? '#060913' : enemy.color} />
-                    )}
-                    {dmgPopup?.side === 'enemy' && (
-                      <div
-                        className="font-display anim-pop"
-                        style={{
-                          position: 'absolute',
-                          top: -30,
-                          whiteSpace: 'nowrap',
-                          fontSize: 20,
-                          fontWeight: 900,
-                          color: dmgPopup.color,
-                          textShadow: '0 2px 12px #000',
-                        }}
-                      >
-                        {dmgPopup.text}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
+                <strong style={{ textAlign: 'right' }}>{enemy.name}</strong>
+                <small>{enemy.title} · ATK {enemy.isCharging ? `${Math.round(enemy.atk * 1.65)} · CHARGING HEAVY STRIKE!` : enemy.atk}</small>
                 {/* Enemy HP Bar */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
@@ -842,12 +677,26 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
               </div>
             </div>
 
+            <div className={`stage ${enemy.isBoss ? 'rift' : ''} ${heroFlash || critical ? 'impact' : ''}`}>
+              <div className={`fighter hero ${enemyFlash ? 'lunge' : heroFlash ? 'hit' : ''}`}>
+                <img src={`/art/${heroClass.id}.webp`} alt={heroClass.name} />
+              </div>
+              <div className={`fighter foe ${heroFlash ? 'lunge' : enemyFlash ? 'hit' : ''}`}>
+                <img src={`/art/${enemy.art}.webp`} alt={enemy.name} />
+              </div>
+              {enemyFlash && <div className={`strike ${heroClass.id}`} />}
+              {dmgPopup && (
+                <strong className={`damage ${dmgPopup.side}`} style={{ color: dmgPopup.color }}>
+                  {dmgPopup.text}
+                </strong>
+              )}
+            </div>
+            {nova && <div aria-hidden className="nova-flare" />}
+
             {/* Active Ultimate Controls & Perks */}
             <div
               style={{
-                marginTop: 16,
-                paddingTop: 14,
-                borderTop: '1px solid rgba(148,163,184,0.14)',
+                padding: 14,
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
@@ -887,42 +736,43 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
               </div>
             </div>
           </div>
+          <div>
+            {/* Crit Bonus Meter (No punishment when empty!) */}
+            <div style={{ marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
+                <span style={{ color: critPercent > 0 ? '#ffb020' : 'var(--text-muted)', fontWeight: 700 }}>
+                  {settings.classroomPace === 'relaxed'
+                    ? 'RELAXED MODE — Focused Critical Hit Active!'
+                    : critPercent > 0
+                      ? 'CRIT SPEED BONUS ACTIVE (No penalty if timer runs out!)'
+                      : 'Standard Hit Ready — Take all the time you need'}
+                </span>
+                <span className="font-mono" style={{ color: '#ffb020' }}>
+                  {critPercent > 0 ? 'CRIT READY' : 'NORMAL'}
+                </span>
+              </div>
+              <div style={{ height: 6, borderRadius: 99, background: 'rgba(15, 23, 42, 0.85)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    width: `${critPercent}%`,
+                    height: '100%',
+                    background: 'linear-gradient(90deg, #ffb020, #ec4899)',
+                    transition: 'width 0.08s linear',
+                  }}
+                />
+              </div>
+            </div>
 
-          {/* Crit Bonus Meter (No punishment when empty!) */}
-          <div style={{ marginBottom: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
-              <span style={{ color: critPercent > 0 ? '#ffb020' : 'var(--text-muted)', fontWeight: 700 }}>
-                {settings.classroomPace === 'relaxed'
-                  ? 'RELAXED MODE — Focused Critical Hit Active!'
-                  : critPercent > 0
-                    ? 'CRIT SPEED BONUS ACTIVE (No penalty if timer runs out!)'
-                    : 'Standard Hit Ready — Take all the time you need'}
-              </span>
-              <span className="font-mono" style={{ color: '#ffb020' }}>
-                {critPercent > 0 ? 'CRIT READY' : 'NORMAL'}
-              </span>
-            </div>
-            <div style={{ height: 6, borderRadius: 99, background: 'rgba(15, 23, 42, 0.85)', overflow: 'hidden' }}>
-              <div
-                style={{
-                  width: `${critPercent}%`,
-                  height: '100%',
-                  background: 'linear-gradient(90deg, #ffb020, #ec4899)',
-                  transition: 'width 0.08s linear',
-                }}
-              />
-            </div>
+            {/* Question Panel */}
+            <QuestionPanel
+              question={currentQ}
+              streak={streak}
+              accentColor="violet"
+              disabled={turnBusy}
+              headerNote={`Floor ${floor} • Turn-Based`}
+              onResult={handleMathResult}
+            />
           </div>
-
-          {/* Question Panel */}
-          <QuestionPanel
-            question={currentQ}
-            streak={streak}
-            accentColor="violet"
-            disabled={turnBusy}
-            headerNote={`Floor ${floor} • Turn-Based`}
-            onResult={handleMathResult}
-          />
         </div>
       )}
 
@@ -943,11 +793,11 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
           <div className="grid-3">
             {draftChoices.map((perk) => {
               const rColor =
-                perk.rarity === 'EPIC' ? '#ec4899' : perk.rarity === 'RARE' ? '#00f0ff' : '#34d399';
+                perk.rarity === 'EPIC' ? '#e2abff' : perk.rarity === 'RARE' ? '#5bcfff' : '#34d399';
               return (
                 <div
                   key={perk.id}
-                  className="neon-card"
+                  className={`neon-card blessing ${perk.rarity}`}
                   style={{
                     padding: 22,
                     borderColor: `${rColor}66`,
@@ -957,6 +807,7 @@ export const DungeonBlitz: React.FC<DungeonBlitzProps> = ({
                   }}
                 >
                   <div>
+                    <img src={`/art/${perk.id}.webp`} alt="" />
                     <span
                       className={`pill ${
                         perk.rarity === 'EPIC'

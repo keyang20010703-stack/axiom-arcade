@@ -1,14 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import './worlds.css';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from './api';
 import type { BootstrapData, GameId, Question, Student } from './types';
 import { Navbar, type NavView } from './components/Navbar';
 import { SignInModal } from './components/SignInModal';
 import { ArcadeHub } from './components/ArcadeHub';
 import { Leaderboard } from './components/Leaderboard';
-import { AdminPortal } from './components/AdminPortal';
-import { CitadelSiege } from './games/CitadelSiege';
-import { DungeonBlitz } from './games/DungeonBlitz';
-import { HyperCalc } from './games/HyperCalc';
+
+// Keep KaTeX, game engines and classroom controls out of the lobby bundle.
+const AdminPortal = lazy(() => import('./components/AdminPortal').then(m => ({ default: m.AdminPortal })));
+const CitadelSiege = lazy(() => import('./games/CitadelSiege').then(m => ({ default: m.CitadelSiege })));
+const DungeonBlitz = lazy(() => import('./games/DungeonBlitz').then(m => ({ default: m.DungeonBlitz })));
+const HyperCalc = lazy(() => import('./games/HyperCalc').then(m => ({ default: m.HyperCalc })));
 
 export const App: React.FC = () => {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
@@ -108,7 +111,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div>
+    <div className={view === 'play' ? 'world' : undefined} data-world={view === 'play' ? activeGame : undefined}>
       <Navbar
         platformName={bootstrap.settings.platformName}
         activeView={view}
@@ -118,7 +121,9 @@ export const App: React.FC = () => {
       />
 
       {view === 'admin' && (
-        <AdminPortal onSettingsChanged={refreshBootstrap} />
+        <Suspense fallback={<div className="container" role="status">Loading classroom…</div>}>
+          <AdminPortal onSettingsChanged={refreshBootstrap} />
+        </Suspense>
       )}
 
       {view === 'leaderboard' && (
@@ -143,7 +148,7 @@ export const App: React.FC = () => {
       )}
 
       {view === 'play' && student && activeGame && playQuestions.length > 0 && (
-        <>
+        <Suspense fallback={<div className="container" role="status">Loading game…</div>}>
           {activeGame === 'citadel' && (
             <CitadelSiege
               student={student}
@@ -183,7 +188,7 @@ export const App: React.FC = () => {
               onOpenLeaderboard={() => handleNavigate('leaderboard')}
             />
           )}
-        </>
+        </Suspense>
       )}
     </div>
   );

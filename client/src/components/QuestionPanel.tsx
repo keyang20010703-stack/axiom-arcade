@@ -87,7 +87,7 @@ export const QuestionPanel: React.FC<QuestionPanelProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [question, disabled]);
+  }, [question, disabled, onResult]);
 
   const diffPill =
     question.difficulty === 'easy'
@@ -107,7 +107,8 @@ export const QuestionPanel: React.FC<QuestionPanelProps> = ({
 
   return (
     <div
-      className={`glass-panel ${feedback === 'wrong' ? 'anim-shake' : ''}`}
+      data-feedback={feedback}
+      className={`glass-panel question-frame ${feedback === 'wrong' ? 'anim-shake' : ''}`}
       style={{
         padding: compact ? 16 : 22,
         borderColor:
@@ -228,6 +229,7 @@ export const QuestionPanel: React.FC<QuestionPanelProps> = ({
             return (
               <button
                 key={idx}
+                className="answer-option"
                 type="button"
                 disabled={disabled || feedback !== null}
                 onClick={() => handleMcqPick(idx)}

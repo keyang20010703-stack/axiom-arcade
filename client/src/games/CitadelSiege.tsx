@@ -1,3 +1,4 @@
+import { glow, sprite, useSprites, type SpriteSet } from './art';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Shield,
@@ -47,18 +48,18 @@ interface TowerDef {
 const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   pulse: {
     kind: 'pulse',
-    name: 'Pulse Turret',
+    name: 'Arcane Ballista',
     cost: 60,
     upgradeCosts: [75, 120],
     color: '#00f0ff',
     range: [2.8, 3.2, 3.7],
     damage: [18, 32, 52],
     cooldown: [0.55, 0.45, 0.36],
-    desc: 'Rapid single-target neon laser.',
+    desc: 'Rapid single-target arcane bolts.',
   },
   cryo: {
     kind: 'cryo',
-    name: 'Cryo Spire',
+    name: 'Frost Obelisk',
     cost: 85,
     upgradeCosts: [95, 150],
     color: '#38bdf8',
@@ -69,7 +70,7 @@ const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   },
   plasma: {
     kind: 'plasma',
-    name: 'Plasma Cannon',
+    name: 'Alchemist Mortar',
     cost: 120,
     upgradeCosts: [130, 190],
     color: '#ffb020',
@@ -80,10 +81,10 @@ const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   },
   prism: {
     kind: 'prism',
-    name: 'Prism Booster',
+    name: 'Astral Orrery',
     cost: 110,
     upgradeCosts: [120, 180],
-    color: '#a855f7',
+    color: '#d9a6ff',
     range: [2.3, 2.6, 3.0],
     damage: [0, 0, 0],
     cooldown: [1, 1, 1],
@@ -136,6 +137,7 @@ const PIXEL_WAYPOINTS = PATH_POINTS.map(([c, r]) => ({
 }));
 
 interface PlacedTower {
+  firedAt?: number;
   id: string;
   col: number;
   row: number;
@@ -147,6 +149,7 @@ interface PlacedTower {
 }
 
 interface Enemy {
+  flashUntil?: number;
   id: number;
   kind: 'runner' | 'drone' | 'armor' | 'splitter' | 'boss';
   x: number;
@@ -165,6 +168,7 @@ interface Enemy {
 }
 
 interface BeamFx {
+  kind: TowerKind;
   x1: number;
   y1: number;
   x2: number;
@@ -176,6 +180,7 @@ interface BeamFx {
 }
 
 interface RingFx {
+  effect?: 'shatter' | 'plasma' | 'cryo';
   x: number;
   y: number;
   radius: number;
@@ -193,6 +198,153 @@ interface FloatingText {
   ttl: number;
 }
 
+const SIEGE_ART = ['valley', 'road', 'bridge', 'pad', 'portal', 'gate', 'pulse', 'cryo',
+  'plasma', 'prism', 'runner', 'drone', 'armor', 'splitter', 'titan'];
+
+// Rasterise the terrain once. Road and collision cells always use the same route.
+function makeTerrain(art: SpriteSet, scale: number) {
+  const base = document.createElement('canvas');
+  base.width = CANVAS_W * scale;
+  base.height = CANVAS_H * scale;
+  const ctx = base.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.drawImage(art.valley, 0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillStyle = '#0927232d';
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  const trail = new Path2D();
+  for (const point of PIXEL_WAYPOINTS) trail.lineTo(point.x, point.y);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.strokeStyle = '#503622ac';
+  ctx.lineWidth = 47;
+  ctx.shadowColor = '#28160d';
+  ctx.shadowBlur = 7;
+  ctx.stroke(trail);
+  ctx.shadowBlur = 0;
+  const stones = ctx.createPattern(art.road, 'repeat')!;
+  stones.setTransform(new DOMMatrix().scale(64 / art.road.width));
+  ctx.strokeStyle = stones;
+  ctx.lineWidth = 43;
+  ctx.stroke(trail);
+  ctx.drawImage(art.bridge, CELL * 4, CELL * 6 - 1, CELL * 2, CELL + 2);
+  sprite(ctx, art.portal, 32, 86, 67);
+  sprite(ctx, art.gate, 683, 325, 77);
+  // Tint once, so hit flashes need no per-frame pixel reads or filters.
+  const flashes: Record<string, HTMLCanvasElement> = {};
+  for (const { art: key } of INVADERS) {
+    const mask = document.createElement('canvas');
+    mask.width = art[key].width;
+    mask.height = art[key].height;
+    const layer = mask.getContext('2d')!;
+    layer.drawImage(art[key], 0, 0);
+    layer.globalCompositeOperation = 'source-in';
+    layer.fillStyle = '#fff';
+    layer.fillRect(0, 0, mask.width, mask.height);
+    flashes[key] = mask;
+  }
+  return { base, trail, flashes };
+}
+
+const INVADERS = [
+  { art: 'drone', name: 'Vector Drone', trait: 'Clockwork infantry', wave: 1 },
+  { art: 'runner', name: 'Byte Runner', trait: 'Fast scout', wave: 2 },
+  { art: 'armor', name: 'Iron Polyhedron', trait: 'Resists ballista bolts', wave: 3 },
+  { art: 'splitter', name: 'Phase Splitter', trait: 'Splits into two scouts', wave: 4 },
+  { art: 'titan', name: 'Omega Titan', trait: 'Siege boss', wave: 5 },
+];
+
+function WavePreview({ wave }: { wave: number }) {
+  return (
+    <aside className="glass-panel invaders">
+      <h3>Approaching Axiom Citadel</h3>
+      {INVADERS.filter(unit => unit.art === 'titan' ? wave % 5 === 0 : wave >= unit.wave).map(unit => (
+        <div key={unit.art}>
+          <img src={`/art/${unit.art}.webp`} alt="" />
+          <strong>{unit.name}</strong>
+          <span>{unit.trait}</span>
+        </div>
+      ))}
+    </aside>
+  );
+}
+
+function drawTower(ctx: CanvasRenderingContext2D, art: SpriteSet, t: PlacedTower, seconds: number) {
+  const size = 44 + t.level * 4;
+  const hue = TOWER_DEFS[t.kind].color;
+  ctx.save();
+  ctx.translate((t.col + .5) * CELL, (t.row + .5) * CELL);
+  sprite(ctx, art.pad, 0, 3, 53);
+  if (t.level > 1) {
+    glow(ctx, 0, 0, 36, hue);
+    ctx.save();
+    ctx.rotate(seconds);
+    ctx.setLineDash([10, 5]);
+    ctx.lineWidth = t.level;
+    ctx.strokeStyle = t.level === 3 ? '#ffdc7e' : hue;
+    ctx.beginPath();
+    ctx.arc(0, 0, 27, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.save();
+  if (t.kind === 'prism') ctx.rotate(seconds * .85);
+  else if (t.kind === 'cryo') ctx.translate(0, -4 + 2 * Math.sin(seconds * 3));
+  else ctx.rotate(t.angle + Math.PI / 2);
+  const kick = Math.max(0, 1 - (seconds - (t.firedAt ?? -1)) / .24);
+  if (t.kind === 'plasma' && kick > 0) {
+    // The carriage stays planted while the barrel slides back.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-size / 2, -size * .19, size, size);
+    ctx.clip();
+    sprite(ctx, art.plasma, 0, 0, size);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.rect(-size * .26, -size / 2, size * .52, size * .68);
+    ctx.clip();
+    sprite(ctx, art.plasma, 0, kick * 8, size);
+    glow(ctx, 0, -size * .4, 17 * kick, '#ffbf32');
+  } else sprite(ctx, art[t.kind], 0, 0, size);
+  ctx.restore();
+  if (t.kind === 'cryo') {
+    glow(ctx, Math.cos(t.angle) * 18, Math.sin(t.angle) * 18, 11, '#bcf7ff');
+  }
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 13px Georgia';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#261605';
+  ctx.fillStyle = '#ffd571';
+  const badge = '✦'.repeat(t.level);
+  ctx.strokeText(badge, 0, 25);
+  ctx.fillText(badge, 0, 25);
+  ctx.restore();
+}
+
+function drawBurst(ctx: CanvasRenderingContext2D, r: RingFx, p: number, rad: number) {
+  if (!r.effect) return;
+  const fire = r.effect === 'plasma';
+  const frost = r.effect === 'cryo';
+  const count = frost ? 8 : 13;
+  if (fire) glow(ctx, r.x, r.y, rad + 24, '#ff7c16');
+  for (let i = 0; i < count; i++) {
+    const angle = 2 * Math.PI * i / count;
+    const reach = rad * (frost ? 1 : .54 + .48 * Math.abs(Math.cos(i * 16)));
+    ctx.save();
+    ctx.translate(r.x + Math.cos(angle) * reach, r.y + Math.sin(angle) * reach + (frost ? 0 : 14 * p * p));
+    ctx.rotate(angle + (frost ? 0 : p * 5));
+    ctx.fillStyle = frost ? '#e5fbff' : i % 2 ? r.color : '#fff0bc';
+    if (fire) glow(ctx, 0, 0, 10 + p * 12, p > .5 ? '#4e4344' : '#ffd667');
+    else {
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(4, -2);
+      ctx.lineTo(9, 1);
+      ctx.lineTo(0, 3);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
   student,
   questions,
@@ -201,6 +353,10 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
   onStudentUpdated,
   onOpenLeaderboard,
 }) => {
+  const { art, loading } = useSprites(SIEGE_ART);
+  const clock = useRef(0);
+  const scale = Math.min(1.5, window.devicePixelRatio || 1);
+  const terrain = useMemo(() => art && makeTerrain(art, scale), [art, scale]);
   const deck = useMemo(() => new QuestionDeck(questions), [questions]);
   const questionsPerPrep = Math.max(2, Math.min(6, settings.citadelQuestionsPerPrep || 4));
 
@@ -223,7 +379,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
   const [selectedTool, setSelectedTool] = useState<TowerKind>('pulse');
   const [selectedTowerId, setSelectedTowerId] = useState<string | null>(null);
   const [towers, setTowers] = useState<PlacedTower[]>([]);
-  const [hoverCell, setHoverCell] = useState<{ col: number; row: number } | null>(null);
+  const hover = useRef<{ col: number; row: number } | null>(null);
   const [statusMsg, setStatusMsg] = useState('Solve math problems to earn Credits before deploying your defense!');
   const [runResult, setRunResult] = useState<RunResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -342,6 +498,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
     for (const enemy of sim.enemies) {
       const dmg = Math.round(enemy.maxHp * 0.35);
       enemy.hp -= dmg;
+      enemy.flashUntil = clock.current + .1;
       enemy.freezeTimer = Math.max(enemy.freezeTimer, 3.2);
       sim.texts.push({
         x: enemy.x,
@@ -499,14 +656,24 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
 
   // Main 60fps simulation & render loop
   useEffect(() => {
+    if (!art || !terrain) return;
     let rafId = 0;
     let lastTime = performance.now();
 
     const step = (now: number) => {
+      if (simRef.current.phase !== 'wave' && now - lastTime < 1000 / 24) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
       const sim = simRef.current;
+      if (sim.phase === 'overdrive_math') {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+      clock.current += dt;
 
       // Update simulation only during live WAVE phase
       if (sim.phase === 'wave') {
@@ -548,6 +715,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
             setScore(sim.score);
 
             sim.rings.push({
+              effect: 'shatter',
               x: e.x,
               y: e.y,
               radius: 4,
@@ -662,7 +830,6 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
           }
 
           t.cooldownLeft -= dt * speedMult;
-          if (t.cooldownLeft > 0) continue;
 
           // Find target furthest along the path inside range
           let bestTarget: Enemy | null = null;
@@ -684,11 +851,15 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
 
           if (bestTarget) {
             t.angle = Math.atan2(bestTarget.y - ty, bestTarget.x - tx);
+            if (t.cooldownLeft > 0) continue;
+            t.firedAt = clock.current;
+            bestTarget.flashUntil = clock.current + .105;
             t.cooldownLeft = def.cooldown[t.level - 1];
             const dmg = def.damage[t.level - 1];
 
             sfx.laser();
             sim.beams.push({
+              kind: t.kind,
               x1: tx,
               y1: ty,
               x2: bestTarget.x,
@@ -702,6 +873,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
             if (t.kind === 'plasma') {
               const splashR = 1.3 * CELL;
               sim.rings.push({
+                effect: 'plasma',
                 x: bestTarget.x,
                 y: bestTarget.y,
                 radius: 6,
@@ -712,6 +884,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
               });
               for (const other of sim.enemies) {
                 if (Math.hypot(other.x - bestTarget.x, other.y - bestTarget.y) <= splashR) {
+                  other.flashUntil = clock.current + .105;
                   other.hp -= dmg;
                 }
               }
@@ -720,6 +893,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
               bestTarget.slowFactor = t.level === 1 ? 0.6 : t.level === 2 ? 0.5 : 0.4;
               bestTarget.slowTimer = 2.5;
               sim.rings.push({
+                effect: 'cryo',
                 x: bestTarget.x,
                 y: bestTarget.y,
                 radius: 5,
@@ -778,79 +952,35 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
       if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          // Background
-          ctx.fillStyle = '#070c18';
-          ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-
-          // Grid cells
-          for (let r = 0; r < ROWS; r++) {
-            for (let c = 0; c < COLS; c++) {
-              const x = c * CELL;
-              const y = r * CELL;
-              const isPath = PATH_CELLS.has(`${c},${r}`);
-              ctx.fillStyle = isPath ? 'rgba(0, 240, 255, 0.08)' : 'rgba(15, 23, 42, 0.6)';
-              ctx.fillRect(x + 2, y + 2, CELL - 4, CELL - 4);
-              ctx.strokeStyle = isPath ? 'rgba(0, 240, 255, 0.2)' : 'rgba(148, 163, 184, 0.08)';
-              ctx.lineWidth = 1;
-              ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          ctx.drawImage(terrain.base, 0, 0, CANVAS_W, CANVAS_H);
+          const seconds = clock.current;
+          ctx.save();
+          ctx.setLineDash([4, 22]);
+          ctx.lineDashOffset = -seconds * 25;
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#d7f8ffad';
+          ctx.stroke(terrain.trail);
+          ctx.restore();
+          glow(ctx, 30, 90, 40, '#ff2cdfa6');
+          glow(ctx, 686, 330, 42, '#38bdf898');
+          for (let i = 0; i < 24; i++) {
+            const x = (i * 137 + 13 * Math.sin(seconds + i)) % CANVAS_W;
+            const y = (i * 79 + 10 * Math.cos(seconds * .65 + i)) % CANVAS_H;
+            glow(ctx, x, y, 3 + 2 * Math.sin(i + seconds * 2), '#fffa8c');
+          }
+          if (sim.phase === 'build' || sim.phase === 'wave') {
+            ctx.globalAlpha = sim.phase === 'build' ? .78 : .35;
+            for (let r = 0; r < ROWS; r++) {
+              for (let c = 0; c < COLS; c++) {
+                if (!PATH_CELLS.has(`${c},${r}`)) sprite(ctx, art.pad, (c + .5) * CELL, (r + .5) * CELL, 33);
+              }
             }
+            ctx.globalAlpha = 1;
           }
 
-          // Glowing Energy Path Line
-          ctx.save();
-          ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
-          ctx.lineWidth = 6;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.shadowColor = '#00f0ff';
-          ctx.shadowBlur = 12;
-          ctx.beginPath();
-          PIXEL_WAYPOINTS.forEach((pt, idx) => {
-            if (idx === 0) ctx.moveTo(pt.x, pt.y);
-            else ctx.lineTo(pt.x, pt.y);
-          });
-          ctx.stroke();
-          ctx.restore();
-
-          // Portal & Axiom Core
-          const startPt = PIXEL_WAYPOINTS[0];
-          const endPt = PIXEL_WAYPOINTS[PIXEL_WAYPOINTS.length - 1];
-
-          ctx.save();
-          ctx.fillStyle = 'rgba(255, 51, 102, 0.25)';
-          ctx.strokeStyle = '#ff3366';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(startPt.x, startPt.y, 20, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#fda4af';
-          ctx.font = 'bold 10px Orbitron, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('PORTAL', startPt.x, startPt.y + 3);
-
-          // Core hexagon
-          ctx.fillStyle = 'rgba(0, 240, 255, 0.22)';
-          ctx.strokeStyle = '#00f0ff';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const ang = (Math.PI / 3) * i - Math.PI / 6;
-            const hx = endPt.x + Math.cos(ang) * 22;
-            const hy = endPt.y + Math.sin(ang) * 22;
-            if (i === 0) ctx.moveTo(hx, hy);
-            else ctx.lineTo(hx, hy);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#ffffff';
-          ctx.font = 'bold 10px Orbitron, sans-serif';
-          ctx.fillText('CORE', endPt.x, endPt.y + 3);
-          ctx.restore();
-
-          // Hover preview during Build
-          if (hoverCell && (sim.phase === 'build' || sim.phase === 'prep_math')) {
+          const hoverCell = hover.current;
+          if (hoverCell && (sim.phase === 'build' || sim.phase === 'wave')) {
             const { col, row } = hoverCell;
             const occupied =
               PATH_CELLS.has(`${col},${row}`) ||
@@ -867,8 +997,8 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
               ctx.arc(cx, cy, def.range[0] * CELL, 0, Math.PI * 2);
               ctx.fill();
               ctx.stroke();
-              ctx.strokeStyle = def.color;
-              ctx.strokeRect(col * CELL + 4, row * CELL + 4, CELL - 8, CELL - 8);
+              ctx.globalAlpha = .75;
+              sprite(ctx, art[selectedTool], cx, cy, 48);
               ctx.restore();
             }
           }
@@ -880,12 +1010,19 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
               const ty = t.row * CELL + CELL / 2;
               const r = TOWER_DEFS.prism.range[t.level - 1] * CELL;
               ctx.save();
-              ctx.strokeStyle = 'rgba(168, 85, 247, 0.25)';
-              ctx.fillStyle = 'rgba(168, 85, 247, 0.06)';
-              ctx.beginPath();
-              ctx.arc(tx, ty, r, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
+              ctx.setLineDash([8, 4, 2, 4]);
+              ctx.lineDashOffset = -seconds * 30;
+              ctx.strokeStyle = '#ffe08e';
+              ctx.lineWidth = 2.4;
+              for (const ally of sim.towers) {
+                if (ally.kind === 'prism') continue;
+                const x = (ally.col + .5) * CELL, y = (ally.row + .5) * CELL;
+                if (Math.hypot(x - tx, y - ty) > r) continue;
+                ctx.beginPath();
+                ctx.moveTo(tx, ty);
+                ctx.lineTo(x, y);
+                ctx.stroke();
+              }
               ctx.restore();
             }
           }
@@ -908,77 +1045,33 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
               ctx.restore();
             }
 
-            // Base pad
-            ctx.save();
-            ctx.fillStyle = '#0f1b33';
-            ctx.strokeStyle = def.color;
-            ctx.lineWidth = 2.2;
-            ctx.beginPath();
-            ctx.roundRect(tx - 19, ty - 19, 38, 38, 8);
-            ctx.fill();
-            ctx.stroke();
-
-            // Turret barrel / crystal
-            ctx.translate(tx, ty);
-            ctx.rotate(t.angle);
-            if (t.kind === 'prism') {
-              ctx.fillStyle = def.color;
-              ctx.beginPath();
-              ctx.moveTo(0, -12);
-              ctx.lineTo(12, 0);
-              ctx.lineTo(0, 12);
-              ctx.lineTo(-12, 0);
-              ctx.closePath();
-              ctx.fill();
-            } else {
-              ctx.fillStyle = def.color;
-              ctx.beginPath();
-              ctx.arc(0, 0, 9, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#e2e8f0';
-              ctx.fillRect(4, -3, 14, 6);
-            }
-            ctx.restore();
-
-            // Level pips
-            for (let lv = 0; lv < t.level; lv++) {
-              ctx.fillStyle = '#ffb020';
-              ctx.beginPath();
-              ctx.arc(tx - 10 + lv * 10, ty + 14, 2.8, 0, Math.PI * 2);
-              ctx.fill();
-            }
+            drawTower(ctx, art, t, seconds);
           }
 
-          // Enemies
           for (const e of sim.enemies) {
+            const size = e.kind === 'boss' ? 90 : e.radius * 3.45;
+            const gait = e.freezeTimer > 0 ? 0 : Math.sin(seconds * 11 + e.id);
             ctx.save();
-            ctx.fillStyle = e.freezeTimer > 0 ? '#7dd3fc' : e.color;
-            ctx.shadowColor = e.color;
-            ctx.shadowBlur = e.kind === 'boss' ? 18 : 8;
-            ctx.beginPath();
-            if (e.kind === 'armor' || e.kind === 'boss') {
-              const sides = e.kind === 'boss' ? 8 : 6;
-              for (let i = 0; i < sides; i++) {
-                const a = (Math.PI * 2 * i) / sides;
-                const px = e.x + Math.cos(a) * e.radius;
-                const py = e.y + Math.sin(a) * e.radius;
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-              }
-              ctx.closePath();
-            } else {
-              ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+            ctx.translate(e.x, e.y - 4 - Math.abs(gait) * 2);
+            ctx.rotate(gait * .07);
+            const key = e.kind === 'boss' ? 'titan' : e.kind;
+            sprite(ctx, art[key], 0, 0, size);
+            if ((e.flashUntil ?? 0) > seconds) {
+              ctx.globalAlpha = .78;
+              sprite(ctx, terrain.flashes[key], 0, 0, size);
             }
-            ctx.fill();
+            if (e.freezeTimer > 0 || e.slowTimer > 0) {
+              glow(ctx, 0, 0, size * .65, e.freezeTimer > 0 ? '#b5efffdd' : '#64cffff0');
+            }
             ctx.restore();
-
+            const barY = Math.max(2, e.y - size / 2 - 12);
             // HP bar
             const barW = e.kind === 'boss' ? 46 : 28;
             const pct = Math.max(0, e.hp / e.maxHp);
             ctx.fillStyle = 'rgba(0,0,0,0.7)';
-            ctx.fillRect(e.x - barW / 2, e.y - e.radius - 9, barW, 4);
+            ctx.fillRect(e.x - barW / 2, barY, barW, 4);
             ctx.fillStyle = pct > 0.5 ? '#10b981' : pct > 0.25 ? '#ffb020' : '#ff3366';
-            ctx.fillRect(e.x - barW / 2, e.y - e.radius - 9, barW * pct, 4);
+            ctx.fillRect(e.x - barW / 2, barY, barW * pct, 4);
           }
 
           // Beams
@@ -989,10 +1082,25 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
             ctx.lineWidth = b.width;
             ctx.shadowColor = b.color;
             ctx.shadowBlur = 10;
-            ctx.beginPath();
-            ctx.moveTo(b.x1, b.y1);
-            ctx.lineTo(b.x2, b.y2);
-            ctx.stroke();
+            const p = Math.min(1, (1 - b.ttl / b.maxTtl) * 1.4);
+            const dx = b.x2 - b.x1, dy = b.y2 - b.y1;
+            ctx.translate(b.x1, b.y1);
+            ctx.rotate(Math.atan2(dy, dx));
+            const dist = Math.hypot(dx, dy) * p;
+            const tail = ctx.createLinearGradient(dist - 76, 0, dist + 1, 0);
+            tail.addColorStop(0, 'transparent');
+            tail.addColorStop(.7, b.color);
+            tail.addColorStop(1, '#fff');
+            ctx.fillStyle = tail;
+            ctx.fillRect(Math.max(0, dist - 76), -b.width / 2, Math.min(dist, 76), b.width);
+            if (b.kind === 'pulse') {
+              ctx.beginPath();
+              ctx.moveTo(dist + 9, 0);
+              ctx.lineTo(dist - 6, -4);
+              ctx.lineTo(dist - 3, 0);
+              ctx.lineTo(dist - 6, 4);
+              ctx.fill();
+            } else glow(ctx, dist, 0, 16, '#fff');
             ctx.restore();
           }
 
@@ -1007,6 +1115,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
             ctx.beginPath();
             ctx.arc(r.x, r.y, rad, 0, Math.PI * 2);
             ctx.stroke();
+            drawBurst(ctx, r, p, rad);
             ctx.restore();
           }
 
@@ -1021,15 +1130,6 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
             ctx.restore();
           }
 
-          // Freeze Overlay during Tactical Overdrive
-          if (sim.phase === 'overdrive_math') {
-            ctx.fillStyle = 'rgba(0, 240, 255, 0.14)';
-            ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-            ctx.fillStyle = '#00f0ff';
-            ctx.font = 'bold 20px Orbitron, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('TIME FROZEN — SOLVE TO FIRE EMP!', CANVAS_W / 2, 34);
-          }
         }
       }
 
@@ -1038,7 +1138,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [hoverCell, selectedTool, selectedTowerId]);
+  }, [art, terrain, scale, selectedTool, selectedTowerId]);
 
   const getCellFromMouse = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1170,6 +1270,8 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
     setStatusMsg('New Siege initialized! Charge energy by solving math questions.');
   };
 
+  if (!art) return loading;
+
   return (
     <div className="container">
       {/* Top Bar */}
@@ -1223,7 +1325,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
       </div>
 
       {/* Main Split Workspace */}
-      <div
+      <div className="siege-layout"
         style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(0, 1.55fr) minmax(340px, 1fr)',
@@ -1236,11 +1338,16 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
           <div style={{ position: 'relative' }}>
             <canvas
               ref={canvasRef}
-              width={CANVAS_W}
-              height={CANVAS_H}
+              width={Math.round(CANVAS_W * scale)}
+              height={Math.round(CANVAS_H * scale)}
+              aria-label="Highland path from the shadow portal to Axiom Citadel"
               onClick={handleCanvasClick}
-              onMouseMove={(e) => setHoverCell(getCellFromMouse(e))}
-              onMouseLeave={() => setHoverCell(null)}
+              onMouseMove={(e) => {
+                if (phase !== 'build' && phase !== 'wave') return;
+                const cell = getCellFromMouse(e);
+                hover.current = cell;
+              }}
+              onMouseLeave={() => { hover.current = null; }}
               style={{
                 width: '100%',
                 height: 'auto',
@@ -1252,7 +1359,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
             />
 
             {/* Phase Badge on Canvas */}
-            <div style={{ position: 'absolute', top: 10, left: 10, display: 'flex', gap: 6 }}>
+            <div style={{ marginTop: 8, display: 'flex', gap: 6 }}>
               <span
                 className={`pill ${
                   phase === 'prep_math'
@@ -1274,7 +1381,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
           </div>
 
           {/* Tower Bar under Canvas */}
-          <div
+          <div className="tower-bar"
             style={{
               marginTop: 12,
               display: 'grid',
@@ -1305,6 +1412,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
                     color: '#f8fafc',
                   }}
                 >
+                  <img src={`/art/${def.kind}.webp`} alt="" />
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ fontSize: 13, color: def.color }}>{def.name}</strong>
                     <span className="font-mono" style={{ fontSize: 12, color: 'var(--amber)' }}>
@@ -1337,7 +1445,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
                     onClick={() => {
                       sfx.click();
                       setPhase('build');
-                      setStatusMsg('Click empty map tiles to deploy turrets, then Launch Wave!');
+                      setStatusMsg('Click empty stone pads to deploy turrets, then Launch Wave!');
                     }}
                   >
                     <Wrench size={14} /> Build Now
@@ -1366,7 +1474,7 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
                 </h3>
               </div>
               <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Select a turret below the map and click any dark grid tile to build. Click an existing turret to upgrade or sell. No enemies will spawn until you launch!
+                Select a turret below the map and click any empty stone pad to build. Click an existing turret to upgrade or sell. No enemies will spawn until you launch!
               </p>
 
               {/* Selected Tower Inspector */}
@@ -1524,6 +1632,8 @@ export const CitadelSiege: React.FC<CitadelSiegeProps> = ({
               )}
             </div>
           )}
+
+          {(phase === 'build' || phase === 'wave') && <WavePreview wave={wave} />}
 
           {phase === 'victory_prompt' && (
             <div

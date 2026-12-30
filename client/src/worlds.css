@@ -1,0 +1,419 @@
+/* World tokens are also shared by the corresponding box art. */
+[data-world="citadel"] {
+  --ink: #142b27;
+  --metal: #3b4252;
+  --trim: #e5a93c;
+  --light: #ffdf93;
+  --accent: #38bdf8;
+  --scene: url('/art/valley.webp');
+  --title: Georgia, 'Times New Roman', serif;
+  --edge: 7px;
+}
+[data-world="dungeon"] {
+  --ink: #120a1e;
+  --metal: #1c1926;
+  --trim: #ff2e5b;
+  --light: #ff7587;
+  --accent: #f5c451;
+  --scene: url('/art/hall.webp');
+  --title: Impact, 'Arial Black', 'Space Grotesk', sans-serif;
+  --edge: 2px;
+}
+[data-world="hypercalc"] {
+  --ink: #08061a;
+  --metal: #1c103a;
+  --trim: #00f0ff;
+  --light: #8bfaff;
+  --accent: #ff2a85;
+  --scene: url('/art/nebula.webp');
+  --title: Orbitron, 'Arial Black', sans-serif;
+  --edge: 0px;
+}
+.cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(490px, 43vw, 610px);
+  border: 1px solid color-mix(in srgb, var(--trim) 54%, transparent);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(16px, 1.65vw, 26px);
+  background: var(--ink);
+  box-shadow: 0 14px 28px #0007;
+  transition: transform .3s, box-shadow .3s;
+}
+.cover .key-art, .cover::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  object-fit: cover;
+  object-position: 50% 34%;
+  transition: transform .5s;
+}
+.cover::before {
+  content: '';
+  z-index: -1;
+  background: linear-gradient(180deg, #0004, transparent 22%, transparent 38%, #040513aa 59%, #060913f7 81%);
+}
+.cover.locked { filter: grayscale(.8); opacity: .68; }
+.cover.assigned, .cover:not(.locked):is(:hover,:focus-within) {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--trim) 24%, transparent);
+}
+.cover:not(.locked):hover img { transform: scale(1.045); }
+.genre {
+  align-self: flex-start;
+  display: flex;
+  gap: 6px;
+  padding: 7px 11px;
+  font: bold 11px 'Space Grotesk', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--light);
+  border-left: 3px solid var(--trim);
+  background: #050712dc;
+}
+.cover h2 {
+  margin: 0;
+  font: 900 clamp(22px, 2.42vw, 36px)/1.05 var(--title);
+  text-transform: uppercase;
+  color: white;
+  text-shadow: 0 2px 3px #000, 0 0 16px #000;
+}
+[data-world="dungeon"] :is(h2, .font-display),
+[data-world="hypercalc"] h2 { font-style: italic; }
+.cover-copy p {
+  font-size: 14px;
+  line-height: 1.48;
+  color: #eef2ff;
+  margin: 10px 0 15px;
+  min-height: 3em;
+  text-shadow: 0 1px 4px black;
+}
+.records {
+  border-top: 1px solid #ffffff42;
+  padding: 13px 0 17px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: #c4cfde;
+}
+.records div:last-child { text-align: right; overflow-wrap: anywhere; }
+.records strong { display: block; margin-top: 3px; font: 700 14px 'JetBrains Mono', monospace; color: var(--light); }
+.cover .btn { width: 100%; min-height: 44px; background: var(--trim); color: #070913; font-weight: 800; }
+.cover .btn::after { content: ''; position: absolute; inset: 0; }
+.cover .btn:hover:not(:disabled) { transform: none; filter: none; }
+.cover[data-world="dungeon"] .btn { background: #da1949; color: white; }
+
+/* Keep all world overrides out of the admin portal and leaderboard. */
+.world {
+  min-height: 100vh;
+  --text-secondary: #c2cbd8;
+  --text-muted: #a6afc2;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 74%, transparent), var(--ink) 95%), var(--scene) center top / cover;
+}
+.world > header { background: color-mix(in srgb, var(--ink) 94%, black) !important; border-color: var(--trim) !important; }
+.world .font-display { font-family: var(--title); }
+.world .container > .glass-panel:first-child .font-display { color: var(--light) !important; letter-spacing: .08em; }
+.world .glass-panel, .world .neon-card {
+  background: linear-gradient(150deg, var(--metal), var(--ink) 80%);
+  border: 1px solid color-mix(in srgb, var(--trim) 60%, var(--ink));
+  border-radius: var(--edge);
+  backdrop-filter: none;
+  box-shadow: inset 0 0 0 3px #0005, 0 8px 24px #0006;
+}
+.world .container > .glass-panel:first-child {
+  border-left: 5px solid var(--trim);
+  background: linear-gradient(115deg, var(--metal), var(--ink) 70%);
+}
+.world .question-frame:not([data-feedback]) { border-color: var(--trim) !important; }
+.world .btn, .world .pill, .world .input { border-radius: var(--edge); }
+.world .btn-ghost { background: #03071370; border-color: color-mix(in srgb, var(--trim) 35%, transparent); }
+.world .btn-ghost:hover:not(:disabled) { border-color: var(--light); }
+.world[data-world="citadel"] .glass-panel {
+  background-image: linear-gradient(145deg, #ffffff06, transparent 55%), repeating-linear-gradient(32deg,#ffffff02 0 1px,transparent 2px 5px), linear-gradient(158deg,#344049,#132523 70%);
+  outline: 1px solid #e5a93c40;
+  outline-offset: -5px;
+}
+[data-world="citadel"] .question-frame::before {
+  content: '✦   Arcane Codex   ✦';
+  display: block;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  font: bold 18px Georgia, serif;
+  color: #ffdf93;
+  letter-spacing: .1em;
+  text-align: center;
+  border-bottom: 1px solid #e5a93c60;
+}
+[data-world="citadel"] :is(.btn-cyan,.btn-amber) {
+  background: linear-gradient(#ffe5a5, #e5a93c 55%, #c2812d);
+  border: 1px solid #ffe2a2;
+  box-shadow: 0 3px #764520;
+}
+[data-world="citadel"] .pill-cyan { color: #92ddff; background: #102e3c; }
+.tower-bar button img { width: 100%; height: 46px; object-fit: contain; margin-bottom: 5px; }
+.tower-bar button > div { gap: 3px; flex-wrap: wrap; }
+.world[data-world="dungeon"] .glass-panel {
+  border-top: 2px solid #a57841;
+  box-shadow: inset 0 0 0 3px #09050f, inset 0 0 0 4px #f5c45142, 0 6px 0 #08040c99;
+}
+[data-world="dungeon"] :is(.btn-violet,.btn-cyan) {
+  background: linear-gradient(105deg,#92102e,#d31841 75%,#a00a31);
+  color: #fff;
+  border: 1px solid #ff7786;
+  box-shadow: 0 3px 0 #55081c;
+  font-weight: 700;
+}
+[data-world="dungeon"] .question-frame { border-left: 5px solid #ff2e5b; }
+[data-world="dungeon"] .pill-violet { background-color: #f5c45112; color: #ffdb86; border-color: #f5c45152; }
+.world[data-world="hypercalc"] .glass-panel {
+  background: repeating-linear-gradient(transparent 0 3px,#83eaff08 3px 4px), linear-gradient(125deg,#14102df5,#08061af5);
+  box-shadow: inset 0 0 22px #00f0ff13, inset 0 -2px #ff2a8588, 0 0 18px #00f0ff13;
+}
+[data-world="hypercalc"] :is(.neon-card, .btn, .container > .glass-panel:first-child, .flight-panel) {
+  clip-path: polygon(0 10px,10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);
+}
+[data-world="hypercalc"] .question-frame {
+  border-left-width: 4px;
+  border-bottom-width: 3px;
+  border-image: linear-gradient(120deg, #00f0ff, #6f5cff 45%, #ff2a85) 1;
+}
+[data-world="hypercalc"] .question-frame[data-feedback] { border-image: none; }
+[data-world="hypercalc"] .btn-magenta { background: linear-gradient(100deg,#c3006b,#a42bdc); border: 1px solid #ff6ccb; }
+[data-world="hypercalc"] .btn-amber { background: linear-gradient(120deg,#00f0ff,#56aaff); }
+[data-world="hypercalc"] .pill-amber { color: #ffb249; }
+
+.world .hero-choice {
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  border-color: var(--hero);
+  background: linear-gradient(transparent, #10091bee 54%, #10091b 68%), var(--scene) center top / auto 70% no-repeat;
+}
+.hero-choice img, .blessing img {
+  width: 100%;
+  height: clamp(145px, 18vw, 235px);
+  object-fit: contain;
+  filter: drop-shadow(0 5px 6px #020107);
+  margin-bottom: 16px;
+  transition: transform .3s;
+}
+.hero-choice .btn { margin-top: auto; }
+.hero-choice:hover img, .blessing:hover img { transform: scale(1.06); }
+.world .blessing {
+  --gem: #10b981;
+  --foil: var(--gem);
+  border: 3px double var(--foil) !important;
+  background: radial-gradient(ellipse at 50% 26%, color-mix(in srgb, var(--gem) 40%, #130a1e), #120a1e 62%);
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--gem) 32%, transparent), 0 5px #08040d, 0 7px var(--foil);
+  text-align: center;
+}
+.blessing.RARE { --gem: #279bff; }
+.blessing.EPIC { --gem: #b23dff; --foil: #f5c451; }
+.blessing img { height: clamp(110px, 12vw, 160px); }
+.duel-layout, .warp-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(370px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.duel-stats { display: grid; grid-template-columns: 1fr 1fr; padding: 17px; gap: 22px; }
+.duel-stats strong { color: #ffe7ac; display: block; margin-bottom: 8px; overflow-wrap: anywhere; }
+.duel-stats small { display: block; margin-bottom: 8px; color: #ffabb3; text-align: right; }
+.stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 2.25;
+  border-block: 1px solid #977747;
+  background: var(--scene) center / 100% 100%;
+}
+.stage.rift { background-image: url('/art/rift.webp'); }
+.stage::before, .stage::after {
+  content: '';
+  position: absolute;
+  inset: 33% auto auto 14%;
+  height: 24%;
+  width: 6%;
+  background: radial-gradient(ellipse, #ccffffb0, #7924ff4d 38%, transparent 68%);
+  animation: flicker .8s infinite alternate;
+  z-index: -1;
+}
+.stage::after { left: 80%; animation-delay: -.4s; }
+.rift::before, .rift::after { filter: hue-rotate(120deg); }
+.fighter {
+  position: absolute;
+  bottom: 7%;
+  left: 8%;
+  width: 34%;
+  height: 80%;
+  --rush: 71%;
+  --tilt: 9deg;
+}
+.fighter.foe { left: auto; right: 8%; --rush: -71%; --tilt: -9deg; }
+.rift .foe { height: 92%; width: 41%; right: 4%; }
+.fighter::before {
+  content: '';
+  position: absolute;
+  inset: 88% 5% -6%;
+  background: radial-gradient(ellipse, #05010df5, transparent 70%);
+}
+.fighter img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; transform-origin: bottom; animation: breathe 2.8s ease-in-out infinite alternate; }
+.foe img { animation-delay: -1.2s; }
+.fighter.lunge { animation: charge .56s ease-in-out; z-index: 1; }
+.fighter.hit { animation: wound .42s .19s; }
+.stage.impact { animation: shake .27s .2s; }
+.strike {
+  position: absolute;
+  inset: 18% 18% 16% 34%;
+  border: solid #fff;
+  border-width: 0 0 10px;
+  border-radius: 50%;
+  filter: drop-shadow(0 0 6px cyan);
+  animation: slash .38s .15s both;
+  z-index: 2;
+}
+.strike.hacker { border-bottom: 11px double #88ffb7; filter: drop-shadow(0 0 7px #10b981); }
+.strike.mage { inset: 37% auto auto 31%; height: 26%; aspect-ratio: 1; background: radial-gradient(white 18%,#c49aff 45%,#672afa 65%); animation: orb .46s .1s both; }
+.damage {
+  position: absolute;
+  z-index: 3;
+  right: 6%;
+  top: 18%;
+  font: italic 1000 clamp(22px, 3.4vw, 48px)/1 Impact, 'Arial Black', sans-serif;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 5px #110412;
+  text-shadow: 4px 6px 0 #8a0425;
+  animation: smash .54s .17s both;
+}
+.damage.hero { left: 6%; right: auto; font-size: clamp(16px, 2.2vw, 30px); }
+.nova-flare {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: radial-gradient(circle, #fff 4%, #00f0ffa8, #9400ff52 57%, transparent 72%), repeating-conic-gradient(#d4fcff90 0deg,transparent 3deg 12deg);
+  animation: nova .68s both;
+}
+@keyframes flicker { to { opacity: .45; transform: scaleY(.75); } }
+@keyframes breathe { to { transform: scaleY(1.035) translateY(-1%); } }
+@keyframes charge { 38%, 53% { transform: translateX(var(--rush)) rotate(var(--tilt)); } }
+@keyframes wound {
+  15%, 55% { filter: brightness(1.9) sepia(1) saturate(12) hue-rotate(315deg); transform: translateX(5%); }
+  32%, 76% { transform: translateX(-4%); }
+}
+@keyframes slash { from { transform: rotate(-85deg) scale(.4); } to { transform: rotate(14deg) scale(1.3); opacity: 0; } }
+@keyframes orb { to { transform: translateX(450%) scale(1.7); opacity: 0; } }
+@keyframes smash { from { opacity: 0; transform: scale(.3); } 24% { transform: scale(1.17) rotate(-10deg); } to { transform: translateY(-17%) rotate(-7deg); } }
+@keyframes nova { from { opacity: 0; transform: scale(.1); } 36% { opacity: .93; } to { transform: scale(1.7); opacity: 0; } }
+
+.warp-layout { grid-template-columns: 1fr 1.08fr; max-width: 1120px; margin: auto; }
+.hangar-display {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 14px;
+  margin-bottom: 16px;
+  background: linear-gradient(90deg, #05031e44, #08061a88), var(--scene) center 35% / cover;
+  border-bottom: 2px solid #ff2a85;
+}
+.hangar-display > img {
+  width: 32%;
+  height: 148px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px #00f0ff61);
+  animation: popIn .36s both;
+}
+.hangar-display h2 { font: italic 900 clamp(18px,2vw,26px) var(--title); margin: 5px 0 14px; }
+.hangar-display small { letter-spacing: .2em; font: bold 12px monospace; color: #92ffff; }
+.hull-lineup { display: flex; gap: 6px; }
+.hull-lineup img { width: 50px; height: 50px; padding: 4px; object-fit: contain; background: #08061acc; border: 1px solid #aceaff52; opacity: .55; }
+.hull-lineup img[aria-current="true"] { opacity: 1; border-color: #00f0ff; box-shadow: inset 0 0 10px #00f0ff66; }
+.flight-panel .hangar-display { flex-direction: column; text-align: center; padding: 25px 12px; margin: 0; }
+.flight-panel .hangar-display > img { width: 60%; height: clamp(155px, 20vw, 236px); }
+.flight-panel .glass-panel { margin: 0 !important; border: 0; box-shadow: none !important; }
+.flight-panel .hull-lineup { justify-content: center; }
+.hangar .hangar-display > img { height: 130px; }
+@media (min-width: 761px) and (max-width: 980px) {
+  .grid-3.library, .world .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .cover { min-height: 485px; padding: 12px; }
+  .cover h2 { font-size: 20px; }
+  .cover-copy p { font-size: 13px; min-height: 6em; }
+  .duel-layout { grid-template-columns: 1fr 1fr; }
+  .duel-stats { padding: 12px; gap: 10px; font-size: 13px; }
+  .world .tower-bar { grid-template-columns: 1fr 1fr !important; }
+}
+@media (max-width: 760px) {
+  .library .cover { min-height: 530px; width: min(100%, 420px); margin: auto; }
+  .cover h2 { font-size: 27px; }
+  .duel-layout, .warp-layout, .world .siege-layout { grid-template-columns: minmax(0, 1fr) !important; }
+  .world .tower-bar { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .world header { position: static !important; }
+  .world .glass-panel { min-width: 0; }
+  .world .duel-stats { gap: 12px; font-size: 13px; }
+  .flight-panel .hangar-display { flex-direction: row; padding: 10px; gap: 10px; }
+  .flight-panel .hangar-display > img { height: 95px; width: 24%; }
+  .hull-lineup img { width: 40px; height: 40px; }
+  .world .btn { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .world *, .cover * { animation: none !important; transition: none !important; }
+  .nova-flare, .strike { display: none; }
+}
+
+.world .answer-option {
+  border-radius: var(--edge) !important;
+  overflow-wrap: anywhere;
+}
+.world .answer-option:not(:disabled) {
+  background: linear-gradient(145deg, var(--metal), var(--ink)) !important;
+  border-color: color-mix(in srgb, var(--trim) 46%, var(--ink)) !important;
+}
+.world .answer-option:not(:disabled):is(:hover,:focus-visible) {
+  border-color: var(--light) !important;
+  box-shadow: inset 0 0 12px color-mix(in srgb, var(--trim) 24%, transparent);
+}
+.world .answer-option > span:first-child {
+  border-color: var(--trim) !important;
+  color: var(--light) !important;
+  background: #090b1599 !important;
+  border-radius: var(--edge) !important;
+}
+[data-world="citadel"] .btn-violet {
+  background: linear-gradient(#23698a, #103664);
+  color: #d9f7ff;
+  border: 1px solid #38bdf8;
+  box-shadow: inset 0 0 8px #38bdf855;
+}
+.invaders { padding: 16px 20px; margin-top: 14px; }
+.invaders h3 { font: bold 16px var(--title); color: var(--light); margin: 0 0 9px; }
+.invaders div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid #e5a93c30;
+  font-size: 13px;
+}
+.invaders img { width: 38px; height: 38px; object-fit: contain; }
+.invaders span { margin-left: auto; text-align: right; font-size: 12px; color: var(--text-secondary); }
+
+.radar-strip, .radar-strip span { display: flex; align-items: center; gap: 8px; }
+.radar-strip { flex-wrap: wrap; gap: 8px 22px; margin-top: 14px; font-size: 13px; }
+.radar-strip img { height: 34px; width: 42px; object-fit: contain; }
+.radar-strip strong { color: var(--trim); font: bold 12px var(--title); }
+@media (max-width: 480px) {
+  .world .question-frame { padding: 14px !important; }
+  .world .answer-option { gap: 6px !important; padding: 10px 6px !important; }
+  .world .btn { padding-inline: 10px; }
+  .world .question-frame .input { min-width: 0; }
+  .world .duel-stats { grid-template-columns: 1fr; }
+}
